@@ -246,6 +246,77 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'New role: Administrator', $sent[0]['message'] );
 	}
 
+	/**
+	 * Restores the filter the plugin ships with: every event on, scoped to
+	 * administrators. The regression this guards is only visible under a
+	 * filter, because filtering happens per raw event and collapsing happens
+	 * after it.
+	 */
+	private function watch_administrators_only(): void {
+		$events = [];
+		foreach ( array_keys( Settings::events() ) as $slug ) {
+			$events[ $slug ] = [ 'enabled' => '1', 'roles' => [ 'administrator' ], 'caps' => '' ];
+		}
+
+		update_option( Settings::OPTION, Settings::sanitize( [
+			'recipients' => 'watch@example.com',
+			'events'     => $events,
+		] ) );
+	}
+
+	public function test_a_role_granted_and_taken_back_in_one_request_still_names_it(): void {
+		// Both raw events name administrator, which is the only reason either
+		// of them was buffered. Reporting only the two ends of the request
+		// turns a transient administrator grant into "nothing happened".
+		$this->watch_administrators_only();
+
+		$user_id = self::factory()->user->create( [
+			'user_login' => 'victim',
+			'role'       => 'subscriber',
+		] );
+		Notifier::reset();
+
+		$user = new WP_User( $user_id );
+		$user->add_role( 'administrator' );
+		$user->remove_role( 'administrator' );
+
+		$sent = [];
+		$this->capture_mail( $sent );
+		Notifier::flush();
+
+		$this->assertCount( 1, $sent );
+		$this->assertStringContainsString( 'Administrator', $sent[0]['message'] );
+		$this->assertStringContainsString(
+			'Roles during this request: Subscriber, Administrator',
+			$sent[0]['message']
+		);
+		$this->assertStringNotContainsString( 'New role: Subscriber', $sent[0]['message'] );
+	}
+
+	public function test_a_role_swapped_and_restored_in_one_request_names_the_role_in_between(): void {
+		// administrator -> editor -> administrator. The window in which the
+		// account was only an editor is a real change and must be visible.
+		$this->watch_administrators_only();
+
+		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		Notifier::reset();
+
+		$user = new WP_User( $user_id );
+		$user->set_role( 'editor' );
+		$user->set_role( 'administrator' );
+
+		$sent = [];
+		$this->capture_mail( $sent );
+		Notifier::flush();
+
+		$this->assertCount( 1, $sent );
+		$this->assertStringContainsString(
+			'Roles during this request: Administrator, Editor',
+			$sent[0]['message']
+		);
+		$this->assertStringNotContainsString( 'Previous role:', $sent[0]['message'] );
+	}
+
 	public function test_a_combined_update_captures_the_new_email_on_the_role_change(): void {
 		// wp_insert_user() calls set_role() before it calls clean_user_cache(),
 		// so the cached user still holds the pre-update row when the role event

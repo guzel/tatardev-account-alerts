@@ -101,7 +101,59 @@ class Notifier {
 			$groups[ $event->slug . ':' . $event->user_id ][] = $event;
 		}
 
-		return array_values( array_map( [ __CLASS__, 'collapse' ], $groups ) );
+		$prepared = [];
+
+		foreach ( $groups as $group ) {
+			if ( 'role_changed' === $group[0]->slug && self::never_moved( $group ) ) {
+				continue;
+			}
+
+			$prepared[] = self::collapse( $group );
+		}
+
+		return $prepared;
+	}
+
+	/**
+	 * Whether a role_changed group left the account exactly as it found it,
+	 * without holding anything else at any point in between.
+	 *
+	 * set_user_role fires whether or not the role it names is the one the user
+	 * already has, so a caller that re-asserts the current role buffers a
+	 * change in which nothing changed. Reporting that as a role change is
+	 * noise, and noise in a security alert is expensive: it is what teaches an
+	 * administrator to stop reading these emails.
+	 *
+	 * The test is every side of every event in the group, not the two ends.
+	 * A grant and a revoke of the only role a user has also begins and ends at
+	 * the same place — the empty role set — and that one is a transient
+	 * administrator grant, which is the opposite of nothing happening.
+	 *
+	 * @param Event[] $group Non-empty, in the order the events were buffered.
+	 */
+	private static function never_moved( array $group ): bool {
+		$baseline = self::role_key( $group[0]->old_roles );
+
+		foreach ( $group as $event ) {
+			if ( self::role_key( $event->old_roles ) !== $baseline
+				|| self::role_key( $event->new_roles ) !== $baseline ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * A comparable form of a role set, which is unordered and may repeat.
+	 *
+	 * @param string[] $roles
+	 */
+	private static function role_key( array $roles ): string {
+		$roles = array_unique( $roles );
+		sort( $roles );
+
+		return implode( '|', $roles );
 	}
 
 	/**
@@ -120,6 +172,13 @@ class Notifier {
 	 * transition alone would name a role the user does not have and hide the
 	 * escalation behind it.
 	 *
+	 * Two ends are not always enough, though. Filtering happened per raw event,
+	 * before anything was folded, so an event can be in the buffer because it
+	 * named administrator and still have administrator on neither end — grant
+	 * then revoke leaves subscriber -> subscriber. The union of every side of
+	 * every event in the group is therefore carried on the collapsed event, so
+	 * describe() can name a role that was only ever held in between.
+	 *
 	 * @param Event[] $group Non-empty, in the order the events were buffered.
 	 */
 	private static function collapse( array $group ): Event {
@@ -127,8 +186,13 @@ class Notifier {
 			return $group[0];
 		}
 
-		$first = $group[0];
-		$last  = $group[ count( $group ) - 1 ];
+		$first   = $group[0];
+		$last    = $group[ count( $group ) - 1 ];
+		$spanned = [];
+
+		foreach ( $group as $event ) {
+			$spanned = array_merge( $spanned, $event->old_roles, $event->new_roles );
+		}
 
 		return new Event(
 			$last->slug,
@@ -140,7 +204,8 @@ class Notifier {
 			$last->actor_id,
 			$last->occurred_at,
 			$last->actor_login,
-			$last->actor_email
+			$last->actor_email,
+			$spanned
 		);
 	}
 
@@ -166,14 +231,31 @@ class Notifier {
 		];
 
 		if ( 'role_changed' === $event->slug ) {
-			$lines[] = sprintf(
-				__( 'Previous role: %s', 'user-watch' ),
-				self::role_labels( $event->old_roles )
-			);
-			$lines[] = sprintf(
-				__( 'New role: %s', 'user-watch' ),
-				self::role_labels( $event->new_roles )
-			);
+			// A role change whose two ends are the same is not a report of a
+			// change but a report that nothing happened, and prepare() has
+			// already dropped the groups where that is true. What is left ended
+			// where it began by way of somewhere else, so the roles held along
+			// the way are the whole of the news.
+			if ( self::role_key( $event->old_roles ) === self::role_key( $event->new_roles ) ) {
+				$lines[] = sprintf(
+					__( 'Roles during this request: %s', 'user-watch' ),
+					self::role_labels( $event->spanned_roles )
+				);
+				$lines[] = sprintf(
+					/* translators: %s: the role or roles the account ended the request with. */
+					__( 'Role at the end of the request: %s (unchanged from the start)', 'user-watch' ),
+					self::role_labels( $event->new_roles )
+				);
+			} else {
+				$lines[] = sprintf(
+					__( 'Previous role: %s', 'user-watch' ),
+					self::role_labels( $event->old_roles )
+				);
+				$lines[] = sprintf(
+					__( 'New role: %s', 'user-watch' ),
+					self::role_labels( $event->new_roles )
+				);
+			}
 		} else {
 			$lines[] = sprintf(
 				__( 'Role: %s', 'user-watch' ),

@@ -151,8 +151,122 @@ class NotifierTest extends WP_UnitTestCase {
 		Notifier::flush();
 
 		$this->assertCount( 1, $this->sent );
-		$this->assertStringContainsString( 'Previous role: Administrator', $this->sent[0]['message'] );
-		$this->assertStringContainsString( 'New role: Administrator', $this->sent[0]['message'] );
+		$this->assertStringNotContainsString( 'Previous role: Administrator', $this->sent[0]['message'] );
+		$this->assertStringNotContainsString( 'New role: Administrator', $this->sent[0]['message'] );
+	}
+
+	public function test_a_role_change_never_reports_the_same_role_on_both_sides(): void {
+		// A "Previous role" identical to the "New role" is not a report of a
+		// change, it is a report that nothing happened — and it is emitted for
+		// exactly the requests where something did.
+		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'administrator' ], [ 'editor' ] ) );
+		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'editor' ], [ 'administrator' ] ) );
+		Notifier::flush();
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertStringNotContainsString( 'Previous role:', $this->sent[0]['message'] );
+		$this->assertStringNotContainsString( 'New role:', $this->sent[0]['message'] );
+	}
+
+	public function test_a_role_held_only_in_the_middle_of_the_request_is_still_named(): void {
+		// administrator -> editor -> administrator. The net transition is a
+		// no-op, so reporting only the two ends hides the window in which the
+		// account was an editor.
+		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'administrator' ], [ 'editor' ] ) );
+		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'editor' ], [ 'administrator' ] ) );
+		Notifier::flush();
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertStringContainsString(
+			'Roles during this request: Administrator, Editor',
+			$this->sent[0]['message']
+		);
+		$this->assertStringContainsString(
+			'Role at the end of the request: Administrator (unchanged from the start)',
+			$this->sent[0]['message']
+		);
+	}
+
+	public function test_a_role_granted_and_taken_back_in_one_request_is_still_named(): void {
+		// The shape of an attacker covering their tracks: the event only
+		// entered the buffer because it named administrator, and the net
+		// transition subscriber -> subscriber mentions no such thing.
+		Notifier::add( new Event( 'role_changed', 5, 'victim', 'victim@example.com', [ 'subscriber' ], [ 'subscriber', 'administrator' ] ) );
+		Notifier::add( new Event( 'role_changed', 5, 'victim', 'victim@example.com', [ 'subscriber', 'administrator' ], [ 'subscriber' ] ) );
+		Notifier::flush();
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertStringContainsString(
+			'Roles during this request: Subscriber, Administrator',
+			$this->sent[0]['message']
+		);
+		$this->assertStringContainsString(
+			'Role at the end of the request: Subscriber (unchanged from the start)',
+			$this->sent[0]['message']
+		);
+	}
+
+	public function test_a_role_granted_and_taken_back_from_a_user_with_no_other_role_is_still_named(): void {
+		// Both ends of this one are the empty role set, so the net transition
+		// is a no-op *and* the union is a single role. It is still a transient
+		// administrator grant and may not be mistaken for nothing happening.
+		Notifier::add( new Event( 'role_changed', 5, 'victim', 'victim@example.com', [], [ 'administrator' ] ) );
+		Notifier::add( new Event( 'role_changed', 5, 'victim', 'victim@example.com', [ 'administrator' ], [] ) );
+		Notifier::flush();
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertStringContainsString(
+			'Roles during this request: Administrator',
+			$this->sent[0]['message']
+		);
+		$this->assertStringContainsString(
+			'Role at the end of the request: None (unchanged from the start)',
+			$this->sent[0]['message']
+		);
+	}
+
+	public function test_a_role_event_that_changed_nothing_at_all_is_not_reported(): void {
+		// set_role() with the role the user already has, or any other caller
+		// that fires set_user_role without moving anything. The account was
+		// never anything but an editor, so there is nothing to disclose and an
+		// alert saying so is noise.
+		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'editor' ], [ 'editor' ] ) );
+		Notifier::flush();
+
+		$this->assertSame( [], $this->sent );
+	}
+
+	public function test_repeated_role_events_that_changed_nothing_are_not_reported(): void {
+		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'editor' ], [ 'editor' ] ) );
+		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'editor' ], [ 'editor' ] ) );
+		Notifier::flush();
+
+		$this->assertSame( [], $this->sent );
+	}
+
+	public function test_a_role_event_that_changed_nothing_does_not_suppress_a_real_one(): void {
+		// Dropping the no-op may not cost the digest anything else it holds.
+		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'editor' ], [ 'editor' ] ) );
+		Notifier::add( new Event( 'role_changed', 6, 'sam', 'sam@example.com', [ 'subscriber' ], [ 'administrator' ] ) );
+		Notifier::flush();
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertSame( '[User Watch] Role changed', $this->sent[0]['subject'] );
+		$this->assertStringContainsString( 'User: sam (sam@example.com)', $this->sent[0]['message'] );
+		$this->assertStringNotContainsString( 'jo@example.com', $this->sent[0]['message'] );
+	}
+
+	public function test_the_no_op_rule_does_not_touch_the_other_events(): void {
+		// user_created, password_changed and user_deleted deliberately carry
+		// the same role set on both sides: it is a snapshot, not a transition.
+		// They keep their single Role: line.
+		Notifier::add( new Event( 'password_changed', 5, 'jo', 'jo@example.com', [ 'editor' ], [ 'editor' ] ) );
+		Notifier::add( new Event( 'user_created', 6, 'sam', 'sam@example.com', [ 'editor' ], [ 'editor' ] ) );
+		Notifier::add( new Event( 'user_deleted', 7, 'pat', 'pat@example.com', [ 'editor' ], [ 'editor' ] ) );
+		Notifier::flush();
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertSame( 3, substr_count( $this->sent[0]['message'], 'Role: Editor' ) );
 	}
 
 	public function test_collapsing_keeps_the_order_of_first_appearance(): void {

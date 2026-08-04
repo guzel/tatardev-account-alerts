@@ -20,6 +20,12 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * `actor_login` and `actor_email` are empty when there is no actor
  * (`actor_id` 0), and also when the actor was already gone at hook time.
+ *
+ * The same principle governs `spanned_roles`. An event that the notifier folded
+ * several buffered events into no longer carries what happened in between, and
+ * a role the account held only in the middle of a request cannot be recovered
+ * from the two ends afterwards. Whoever does the folding records the union
+ * here, so the description never has to reconstruct it.
  */
 class Event {
 	public string $slug;
@@ -34,6 +40,14 @@ class Event {
 	public string $occurred_at;
 	public string $actor_login;
 	public string $actor_email;
+	/**
+	 * Every role that appeared on either side of any event folded into this
+	 * one, in order of first appearance. Defaults to this event's own two
+	 * sides, which is what it means for an event that was never folded.
+	 *
+	 * @var string[]
+	 */
+	public array $spanned_roles;
 
 	public function __construct(
 		string $slug,
@@ -45,7 +59,8 @@ class Event {
 		?int $actor_id = null,
 		?string $occurred_at = null,
 		?string $actor_login = null,
-		?string $actor_email = null
+		?string $actor_email = null,
+		?array $spanned_roles = null
 	) {
 		$this->slug        = $slug;
 		$this->user_id     = $user_id;
@@ -65,6 +80,10 @@ class Event {
 
 		$this->actor_login = $actor_login;
 		$this->actor_email = $actor_email;
+
+		$this->spanned_roles = null === $spanned_roles
+			? $this->relevant_roles()
+			: array_values( array_unique( $spanned_roles ) );
 	}
 
 	/**
