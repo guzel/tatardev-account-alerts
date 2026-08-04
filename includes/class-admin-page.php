@@ -1,0 +1,132 @@
+<?php
+namespace UserWatch;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class Admin_Page {
+	const CAPABILITY = 'manage_options';
+	const MENU_SLUG  = 'user-watch';
+	const NONCE      = 'user_watch_save';
+
+	public static function register(): void {
+		add_action( 'admin_menu', [ __CLASS__, 'add_menu' ] );
+		add_action( 'admin_post_user_watch_save', [ __CLASS__, 'handle_save' ] );
+	}
+
+	public static function add_menu(): void {
+		add_users_page(
+			__( 'User Watch', 'user-watch' ),
+			__( 'User Watch', 'user-watch' ),
+			self::CAPABILITY,
+			self::MENU_SLUG,
+			[ __CLASS__, 'render' ]
+		);
+	}
+
+	public static function handle_save(): void {
+		if ( ! current_user_can( self::CAPABILITY ) ) {
+			wp_die( esc_html__( 'You do not have permission to do this.', 'user-watch' ) );
+		}
+
+		check_admin_referer( self::NONCE );
+
+		self::persist( $_POST );
+
+		wp_safe_redirect( add_query_arg(
+			[ 'page' => self::MENU_SLUG, 'updated' => '1' ],
+			admin_url( 'users.php' )
+		) );
+		exit;
+	}
+
+	/**
+	 * Unslash, sanitize and store. Kept separate from handle_save() so it can
+	 * be tested without the exit that follows the redirect.
+	 *
+	 * @param array $post Raw, still-slashed request data.
+	 */
+	public static function persist( array $post ): void {
+		$raw = [
+			'recipients' => isset( $post['recipients'] ) ? sanitize_text_field( wp_unslash( $post['recipients'] ) ) : '',
+			'events'     => isset( $post['events'] ) && is_array( $post['events'] )
+				? wp_unslash( $post['events'] )
+				: [],
+		];
+
+		update_option( Settings::OPTION, Settings::sanitize( $raw ) );
+	}
+
+	public static function render(): void {
+		if ( ! current_user_can( self::CAPABILITY ) ) {
+			wp_die( esc_html__( 'You do not have permission to view this page.', 'user-watch' ) );
+		}
+
+		$settings  = Settings::get();
+		$all_roles = wp_roles()->get_names();
+
+		echo '<div class="wrap">';
+		echo '<h1>' . esc_html__( 'User Watch', 'user-watch' ) . '</h1>';
+
+		if ( ! empty( $_GET['updated'] ) ) {
+			echo '<div class="notice notice-success is-dismissible"><p>'
+				. esc_html__( 'Settings saved.', 'user-watch' ) . '</p></div>';
+		}
+
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		echo '<input type="hidden" name="action" value="user_watch_save" />';
+		wp_nonce_field( self::NONCE );
+
+		echo '<h2>' . esc_html__( 'Send notifications to', 'user-watch' ) . '</h2>';
+		printf(
+			'<p><input type="text" name="recipients" value="%s" class="regular-text" /></p>',
+			esc_attr( implode( ', ', $settings['recipients'] ) )
+		);
+		echo '<p class="description">'
+			. esc_html__( 'One or more email addresses, separated by commas.', 'user-watch' )
+			. '</p>';
+
+		echo '<h2>' . esc_html__( 'Events', 'user-watch' ) . '</h2>';
+		echo '<p class="description">'
+			. esc_html__( 'For each event, choose which users it applies to. Leaving both the roles and the capabilities empty watches every user.', 'user-watch' )
+			. '</p>';
+
+		foreach ( Settings::events() as $slug => $label ) {
+			$config = $settings['events'][ $slug ];
+
+			echo '<div style="margin:1.5em 0;padding:1em;border:1px solid #ccd0d4;background:#fff;">';
+
+			printf(
+				'<p><label><input type="checkbox" name="events[%1$s][enabled]" value="1" %2$s /> <strong>%3$s</strong></label></p>',
+				esc_attr( $slug ),
+				checked( ! empty( $config['enabled'] ), true, false ),
+				esc_html( $label )
+			);
+
+			echo '<p>' . esc_html__( 'Only for these roles:', 'user-watch' ) . '</p>';
+			foreach ( $all_roles as $role_slug => $role_label ) {
+				printf(
+					'<label style="display:inline-block;min-width:12em;"><input type="checkbox" name="events[%1$s][roles][]" value="%2$s" %3$s /> %4$s</label>',
+					esc_attr( $slug ),
+					esc_attr( $role_slug ),
+					checked( in_array( $role_slug, $config['roles'], true ), true, false ),
+					esc_html( $role_label )
+				);
+			}
+
+			printf(
+				'<p><label>%1$s<br /><input type="text" name="events[%2$s][caps]" value="%3$s" class="regular-text" /></label></p>',
+				esc_html__( '…or any user with these capabilities (comma separated):', 'user-watch' ),
+				esc_attr( $slug ),
+				esc_attr( implode( ', ', $config['caps'] ) )
+			);
+
+			echo '</div>';
+		}
+
+		submit_button( __( 'Save settings', 'user-watch' ) );
+		echo '</form>';
+		echo '</div>';
+	}
+}

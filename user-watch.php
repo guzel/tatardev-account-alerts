@@ -26,3 +26,7 @@ UserWatch\Notifier::register();
 require_once __DIR__ . '/includes/class-hooks.php';
 
 UserWatch\Hooks::register();
+
+require_once __DIR__ . '/includes/class-admin-page.php';
+
+UserWatch\Admin_Page::register();
