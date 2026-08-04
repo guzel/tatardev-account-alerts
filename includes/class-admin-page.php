@@ -58,6 +58,41 @@ class Admin_Page {
 		update_option( Settings::OPTION, Settings::sanitize( $raw ) );
 	}
 
+	/**
+	 * Says so when Settings::get() had to throw a stored value away.
+	 *
+	 * Without this the screen is actively misleading: the fields show the
+	 * defaults the plugin fell back to, the admin reads them as the settings
+	 * they saved, and the two only differ in who actually gets watched. Naming
+	 * the affected settings is what makes the fallback something an admin can
+	 * see and act on rather than a silent change of rules.
+	 */
+	private static function render_rejection_notice(): void {
+		$rejected = Settings::rejected();
+
+		if ( ! $rejected ) {
+			return;
+		}
+
+		$labels = Settings::events();
+		$names  = [];
+
+		foreach ( $rejected as $key ) {
+			// Anything that is not an event slug is the recipients field, which
+			// is named on screen by the heading above it.
+			$names[] = $labels[ $key ] ?? __( 'Send notifications to', 'user-watch' );
+		}
+
+		printf(
+			'<div class="notice notice-warning"><p>%s</p></div>',
+			esc_html( sprintf(
+				/* translators: %s: comma-separated list of setting names. */
+				__( 'Some stored settings could not be read and have been replaced below by the plugin defaults, which are what is in force right now: %s. Check them and press Save settings to store a valid configuration.', 'user-watch' ),
+				implode( ', ', $names )
+			) )
+		);
+	}
+
 	public static function render(): void {
 		if ( ! current_user_can( self::CAPABILITY ) ) {
 			wp_die( esc_html__( 'You do not have permission to view this page.', 'user-watch' ) );
@@ -73,6 +108,8 @@ class Admin_Page {
 			echo '<div class="notice notice-success is-dismissible"><p>'
 				. esc_html__( 'Settings saved.', 'user-watch' ) . '</p></div>';
 		}
+
+		self::render_rejection_notice();
 
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 		echo '<input type="hidden" name="action" value="user_watch_save" />';

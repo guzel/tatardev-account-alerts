@@ -112,17 +112,72 @@ class AdminPageTest extends WP_UnitTestCase {
 		Admin_Page::render();
 		$html = ob_get_clean();
 
-		// The screen must not merely survive: it must show the filter whoever
-		// wrote the option meant, so the admin can see and correct it.
+		// The screen must not merely survive: it must show the state the plugin
+		// is actually running on, which for a rejected filter is the shipped
+		// default — administrator, no capabilities — and not a guess at what
+		// the stored string might have meant.
 		$this->assertStringContainsString(
 			'name="events[user_created][roles][]" value="administrator"  checked=',
 			$html
 		);
 		$this->assertStringContainsString(
-			'name="events[user_created][caps]" value="manage_options"',
+			'name="events[user_created][caps]" value=""',
 			$html
 		);
 		$this->assertStringContainsString( 'name="recipients" value="security@example.com"', $html );
+	}
+
+	public function test_render_warns_when_a_stored_event_config_was_rejected(): void {
+		// Falling back silently leaves the admin reading a screen that agrees
+		// with them while the plugin runs on different rules. The warning is
+		// the only thing that tells them their stored configuration was not
+		// the one in force.
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		update_option( Settings::OPTION, [
+			'recipients' => [ 'a@example.com' ],
+			'events'     => [
+				'user_created' => [ 'enabled' => true, 'roles' => 'administrator', 'caps' => [] ],
+			],
+		] );
+
+		ob_start();
+		Admin_Page::render();
+		$html = ob_get_clean();
+
+		// The label has to be inside the notice itself, not merely somewhere on
+		// a page that names every event anyway.
+		$this->assertMatchesRegularExpression(
+			'/class="notice notice-warning"><p>[^<]*User account created[^<]*<\/p>/',
+			$html
+		);
+	}
+
+	public function test_render_warns_when_the_stored_recipients_were_rejected(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		update_option( Settings::OPTION, [
+			'recipients' => new stdClass(),
+			'events'     => [],
+		] );
+
+		ob_start();
+		Admin_Page::render();
+		$html = ob_get_clean();
+
+		$this->assertMatchesRegularExpression(
+			'/class="notice notice-warning"><p>[^<]*Send notifications to[^<]*<\/p>/',
+			$html
+		);
+	}
+
+	public function test_render_does_not_warn_when_the_stored_settings_are_sound(): void {
+		$html = $this->render_with( [
+			'recipients' => 'a@example.com',
+			'events'     => [
+				'user_created' => [ 'enabled' => '1', 'roles' => [ 'editor' ], 'caps' => 'manage_options' ],
+			],
+		] );
+
+		$this->assertStringNotContainsString( 'notice notice-warning', $html );
 	}
 
 	public function test_save_persists_sanitized_settings(): void {

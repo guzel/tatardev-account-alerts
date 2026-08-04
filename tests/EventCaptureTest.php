@@ -753,11 +753,52 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$this->assertContains( 'user_created', $this->buffered_slugs() );
 	}
 
+	public function test_a_role_filter_stored_as_a_nested_array_does_not_watch_every_user(): void {
+		// Repairing the shape by dropping what could not be read as a slug left
+		// this filter empty, and an enabled event with no roles and no
+		// capabilities watches every user: on a site with open registration
+		// every subscriber signup started emailing the administrator.
+		$this->store_raw_user_created_roles( [ [ 'administrator' ] ] );
+
+		self::factory()->user->create( [ 'role' => 'subscriber' ] );
+
+		$this->assertNotContains( 'user_created', $this->buffered_slugs() );
+	}
+
+	public function test_a_role_filter_stored_as_a_nested_array_still_reports_an_administrator(): void {
+		// The other direction: falling back must not narrow the filter to
+		// nobody, which loses every alert with nothing to show for it.
+		$this->store_raw_user_created_roles( [ [ 'administrator' ] ] );
+
+		self::factory()->user->create( [ 'role' => 'administrator' ] );
+
+		$this->assertContains( 'user_created', $this->buffered_slugs() );
+	}
+
+	public function test_a_role_filter_stored_as_zero_does_not_narrow_to_nobody(): void {
+		// 0 read as the slug "0" matches no role that exists, so an event whose
+		// filter was patched to 0 stopped reporting anything at all.
+		$this->store_raw_user_created_roles( 0 );
+
+		self::factory()->user->create( [ 'role' => 'administrator' ] );
+
+		$this->assertContains( 'user_created', $this->buffered_slugs() );
+	}
+
+	public function test_a_role_filter_stored_as_zero_does_not_watch_every_user(): void {
+		$this->store_raw_user_created_roles( 0 );
+
+		self::factory()->user->create( [ 'role' => 'subscriber' ] );
+
+		$this->assertNotContains( 'user_created', $this->buffered_slugs() );
+	}
+
 	public function test_a_role_filter_stored_as_a_string_still_filters(): void {
-		// Reading the scalar as the one role it names keeps the filter the
-		// writer meant. Discarding it would leave no filter at all, and an
-		// enabled event with no filter watches every user — so a repair would
-		// silently start reporting every subscriber signup.
+		// A scalar is rejected outright, and the shipped default — watch
+		// administrators — takes its place. What must not happen either way is
+		// the filter being left empty: an enabled event with no roles and no
+		// capabilities watches every user, so this would start reporting every
+		// subscriber signup on the site.
 		$this->store_raw_user_created_roles( 'administrator' );
 
 		self::factory()->user->create( [ 'role' => 'subscriber' ] );
