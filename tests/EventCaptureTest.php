@@ -46,6 +46,12 @@ class EventCaptureTest extends WP_UnitTestCase {
 	}
 
 	public function test_creating_a_user_results_in_exactly_one_email(): void {
+		// assertCount( 1, $sent ) cannot fail on its own — flush() sends at most
+		// one email however many events are buffered — so the claim that this
+		// is not "one per underlying hook" has to be made about the contents.
+		// wp_insert_user() fires set_user_role and wp_set_password on the way,
+		// and both belong to the creation rather than being changes of their
+		// own; if they were reported the one email would be a digest.
 		$sent = [];
 		add_filter( 'pre_wp_mail', function ( $sc, $atts ) use ( &$sent ) {
 			$sent[] = $atts;
@@ -61,6 +67,38 @@ class EventCaptureTest extends WP_UnitTestCase {
 		Notifier::flush();
 
 		$this->assertCount( 1, $sent, 'A new user must produce one email, not one per underlying hook.' );
+		$this->assertSame( '[User Watch] User account created', $sent[0]['subject'] );
+		$this->assertStringNotContainsString( 'Role changed', $sent[0]['message'] );
+		$this->assertStringNotContainsString( 'Password changed', $sent[0]['message'] );
+	}
+
+	public function test_each_event_is_filtered_by_its_own_configuration(): void {
+		// Every other scenario in this file gives all four events the same
+		// filter, so a config lookup that ignored the slug would satisfy them
+		// all. These two are configured to watch different users.
+		update_option( Settings::OPTION, Settings::sanitize( [
+			'recipients' => 'watch@example.com',
+			'events'     => [
+				'user_created' => [ 'enabled' => '1', 'roles' => [ 'subscriber' ], 'caps' => '' ],
+				'role_changed' => [ 'enabled' => '1', 'roles' => [ 'administrator' ], 'caps' => '' ],
+			],
+		] ) );
+		Notifier::reset();
+
+		// A subscriber signing up matches user_created's filter. The
+		// set_user_role that wp_insert_user() fires on the way does not match
+		// role_changed's, which watches administrators only.
+		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+
+		$this->assertSame( [ 'user_created' ], $this->buffered_slugs() );
+
+		Notifier::reset();
+
+		// Promoting them is the mirror image: role_changed's filter matches and
+		// there is no creation for user_created's to match.
+		( new WP_User( $user_id ) )->set_role( 'administrator' );
+
+		$this->assertSame( [ 'role_changed' ], $this->buffered_slugs() );
 	}
 
 	public function test_changing_a_role_buffers_a_role_change_with_both_sides(): void {

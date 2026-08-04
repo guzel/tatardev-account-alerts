@@ -64,10 +64,31 @@ class SettingsTest extends WP_UnitTestCase {
 		$this->assertSame( [ 'manage_options', 'edit_users' ], $clean['events']['user_deleted']['caps'] );
 	}
 
-	public function test_sanitize_marks_unchecked_events_disabled(): void {
+	public function test_sanitize_marks_an_event_missing_from_the_post_disabled(): void {
 		$clean = Settings::sanitize( [ 'recipients' => 'a@example.com', 'events' => [] ] );
 
 		$this->assertFalse( $clean['events']['role_changed']['enabled'] );
+	}
+
+	public function test_sanitize_disables_an_event_whose_checkbox_was_not_ticked(): void {
+		// What the settings form actually posts for an unticked event. The
+		// roles and capabilities fields are still submitted, so events[<slug>]
+		// is an array and only `enabled` is absent — a different branch from
+		// an event missing from the request altogether, which is all the test
+		// above reaches.
+		$clean = Settings::sanitize( [
+			'recipients' => 'a@example.com',
+			'events'     => [
+				'role_changed' => [ 'roles' => [ 'administrator' ], 'caps' => 'manage_options' ],
+			],
+		] );
+
+		$this->assertFalse( $clean['events']['role_changed']['enabled'] );
+
+		// The filter comes back intact, which is what shows the array branch
+		// was the one taken: the other branch discards it.
+		$this->assertSame( [ 'administrator' ], $clean['events']['role_changed']['roles'] );
+		$this->assertSame( [ 'manage_options' ], $clean['events']['role_changed']['caps'] );
 	}
 
 	/**

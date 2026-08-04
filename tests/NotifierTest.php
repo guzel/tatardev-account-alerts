@@ -28,6 +28,20 @@ class NotifierTest extends WP_UnitTestCase {
 		return new Event( $slug, $user_id, 'jo', 'jo@example.com', [], [ 'administrator' ] );
 	}
 
+	public function test_the_plugin_flushes_on_shutdown(): void {
+		// Every other test in this file calls flush() by hand, so without this
+		// the wiring that makes the plugin send anything at all is unverified:
+		// dropping the add_action() turns the plugin into a silent no-op.
+		//
+		// register() runs once at bootstrap, so the registration is asserted
+		// rather than fired. Firing `shutdown` here would also run every other
+		// listener the suite has left on it, and could not be undone.
+		$this->assertSame(
+			10,
+			has_action( 'shutdown', [ Notifier::class, 'flush' ] )
+		);
+	}
+
 	public function test_flushing_an_empty_buffer_sends_nothing(): void {
 		Notifier::flush();
 
@@ -40,7 +54,18 @@ class NotifierTest extends WP_UnitTestCase {
 
 		$this->assertCount( 1, $this->sent );
 		$this->assertSame( [ get_option( 'admin_email' ) ], $this->sent[0]['to'] );
-		$this->assertStringContainsString( 'jo', $this->sent[0]['message'] );
+		// Spelled out in full: 'jo' on its own is a substring of the address
+		// as well as of the login, so either field alone satisfied it and
+		// dropping the other from the body went unnoticed.
+		$this->assertStringContainsString( 'User: jo (jo@example.com)', $this->sent[0]['message'] );
+	}
+
+	public function test_the_subject_of_a_single_event_names_that_event(): void {
+		Notifier::add( $this->event( 'role_changed' ) );
+		Notifier::flush();
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertSame( '[User Watch] Role changed', $this->sent[0]['subject'] );
 	}
 
 	public function test_two_events_send_one_digest_not_two_emails(): void {
@@ -53,12 +78,45 @@ class NotifierTest extends WP_UnitTestCase {
 	}
 
 	public function test_exact_duplicates_are_collapsed(): void {
+		// assertCount( 1, $this->sent ) proves nothing here: flush() sends at
+		// most one email however many events survive deduplication. The guard
+		// that did the work was `no "2 " in the subject`, which is coupled to
+		// the exact digest wording — reword the digest and the collapse stops
+		// being checked at all. Naming the single-event subject and counting
+		// the description in the body pins the same thing without that tie.
 		Notifier::add( $this->event( 'role_changed', 5 ) );
 		Notifier::add( $this->event( 'role_changed', 5 ) );
 		Notifier::flush();
 
 		$this->assertCount( 1, $this->sent );
-		$this->assertStringNotContainsString( '2 ', $this->sent[0]['subject'] );
+		$this->assertSame( '[User Watch] Role changed', $this->sent[0]['subject'] );
+		$this->assertSame(
+			1,
+			substr_count( $this->sent[0]['message'], 'User: jo (jo@example.com)' )
+		);
+	}
+
+	public function test_two_different_events_for_one_user_are_both_reported(): void {
+		// The deduplication key is the slug *and* the user. Dropping the slug
+		// from it would fold a password change and a role change on the same
+		// account into one line and lose whichever came first.
+		Notifier::add( new Event( 'password_changed', 5, 'jo', 'jo@example.com', [ 'administrator' ], [ 'administrator' ], 0, '2026-08-04 10:00:00' ) );
+		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'administrator' ], [ 'editor' ], 0, '2026-08-04 10:00:01' ) );
+		Notifier::flush();
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertSame( '[User Watch] 2 user account events', $this->sent[0]['subject'] );
+
+		// Both events described in full, so a digest built from one of them is
+		// not mistaken for a digest built from both.
+		$this->assertStringContainsString(
+			"Password changed\nUser: jo (jo@example.com)\nRole: Administrator",
+			$this->sent[0]['message']
+		);
+		$this->assertStringContainsString(
+			"Role changed\nUser: jo (jo@example.com)\nPrevious role: Administrator\nNew role: Editor",
+			$this->sent[0]['message']
+		);
 	}
 
 	public function test_a_repeated_event_is_described_from_the_latest_snapshot(): void {

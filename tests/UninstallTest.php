@@ -13,9 +13,69 @@ class UninstallTest extends WP_UnitTestCase {
 		$this->assertFalse( get_option( Settings::OPTION ) );
 	}
 
-	public function test_uninstall_file_refuses_to_run_when_not_uninstalling(): void {
-		$source = file_get_contents( USER_WATCH_DIR . '/uninstall.php' );
+	/**
+	 * Executes uninstall.php in a subprocess and reports what it did.
+	 *
+	 * delete_option() is stubbed rather than loaded, so the run needs no
+	 * WordPress and cannot touch this process's database. The verdict is
+	 * printed from a shutdown handler because the guard being tested ends the
+	 * script with exit, which nothing after the require would survive.
+	 *
+	 * @param bool $uninstalling Whether WP_UNINSTALL_PLUGIN is defined for the run.
+	 * @return string 'GUARDED', or 'DELETED:' and the options that were removed.
+	 */
+	private function run_uninstall_file( bool $uninstalling ): string {
+		$stub = <<<'PHP'
+		<?php
+		$GLOBALS['deleted'] = [];
 
-		$this->assertStringContainsString( "defined( 'WP_UNINSTALL_PLUGIN' )", $source );
+		function delete_option( $name ) {
+			$GLOBALS['deleted'][] = $name;
+			return true;
+		}
+
+		if ( '1' === $argv[2] ) {
+			define( 'WP_UNINSTALL_PLUGIN', 'user-watch/user-watch.php' );
+		}
+
+		register_shutdown_function( function () {
+			echo $GLOBALS['deleted'] ? 'DELETED:' . implode( ',', $GLOBALS['deleted'] ) : 'GUARDED';
+		} );
+
+		require $argv[1];
+		PHP;
+
+		$stub_path = tempnam( get_temp_dir(), 'user-watch-uninstall' );
+		file_put_contents( $stub_path, $stub );
+
+		try {
+			$output = shell_exec( sprintf(
+				'%s %s %s %s 2>&1',
+				escapeshellarg( PHP_BINARY ),
+				escapeshellarg( $stub_path ),
+				escapeshellarg( USER_WATCH_DIR . '/uninstall.php' ),
+				escapeshellarg( $uninstalling ? '1' : '0' )
+			) );
+		} finally {
+			unlink( $stub_path );
+		}
+
+		return trim( (string) $output );
+	}
+
+	public function test_uninstall_file_refuses_to_run_when_not_uninstalling(): void {
+		// Reading the source only showed that the constant is named somewhere
+		// in the file, which a guard neutered to do nothing would still
+		// satisfy. The file has to be run for real without
+		// WP_UNINSTALL_PLUGIN — and this process defines it permanently as
+		// soon as the sibling test above has run, so the run happens outside
+		// it. That also keeps the two tests independent of their order.
+		$this->assertSame(
+			'DELETED:user_watch_settings',
+			$this->run_uninstall_file( true ),
+			'precondition: the subprocess must be able to see a deletion happen'
+		);
+
+		$this->assertSame( 'GUARDED', $this->run_uninstall_file( false ) );
 	}
 }

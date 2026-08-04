@@ -2,11 +2,53 @@
 use UserWatch\Admin_Page;
 use UserWatch\Settings;
 
+/**
+ * Stands in for the exit that follows handle_save()'s redirect, so the redirect
+ * can be observed without the test process exiting with it.
+ */
+class UserWatchRedirected extends Exception {}
+
 class AdminPageTest extends WP_UnitTestCase {
+	/** Where the intercepted wp_safe_redirect() was heading. */
+	private string $redirected_to = '';
+
 	public function tear_down(): void {
 		delete_option( Settings::OPTION );
-		$_POST = [];
+		$_POST    = [];
+		$_GET     = [];
+		$_REQUEST = [];
 		parent::tear_down();
+	}
+
+	/**
+	 * Turns handle_save()'s redirect into a catchable exception.
+	 *
+	 * handle_save() ends in exit, which would take the whole test run with it.
+	 * wp_redirect() applies a filter to the location before it sends any
+	 * header, and throwing from that filter unwinds before the exit is
+	 * reached — the only way to reach handle_save() at all.
+	 */
+	private function intercept_redirect(): void {
+		add_filter( 'wp_redirect', function ( $location ) {
+			$this->redirected_to = (string) $location;
+
+			throw new UserWatchRedirected( 'redirected' );
+		} );
+	}
+
+	/**
+	 * Renders the settings screen with the given settings stored.
+	 *
+	 * @param array $raw sanitize()-shaped settings to store first.
+	 */
+	private function render_with( array $raw ): string {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		update_option( Settings::OPTION, Settings::sanitize( $raw ) );
+
+		ob_start();
+		Admin_Page::render();
+
+		return ob_get_clean();
 	}
 
 	public function test_settings_page_is_registered_under_users(): void {
@@ -100,12 +142,113 @@ class AdminPageTest extends WP_UnitTestCase {
 		$this->assertFalse( $saved['events']['role_changed']['enabled'] );
 	}
 
+	public function test_save_stores_the_posted_settings_and_redirects_back(): void {
+		// The happy path through handle_save() itself: the capability check,
+		// the nonce check, the POST reaching persist() and the redirect. Only
+		// persist() was reachable before, so none of the wiring around it was
+		// exercised at all.
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$this->intercept_redirect();
+
+		$_POST = $_REQUEST = [
+			'_wpnonce'   => wp_create_nonce( Admin_Page::NONCE ),
+			'recipients' => 'security@example.com',
+			'events'     => [
+				'user_deleted' => [ 'enabled' => '1', 'roles' => [ 'administrator' ], 'caps' => 'manage_options' ],
+			],
+		];
+
+		try {
+			Admin_Page::handle_save();
+			$this->fail( 'handle_save() must redirect once it has saved.' );
+		} catch ( UserWatchRedirected $e ) {
+			unset( $e );
+		}
+
+		$saved = get_option( Settings::OPTION );
+		$this->assertSame( [ 'security@example.com' ], $saved['recipients'] );
+		$this->assertTrue( $saved['events']['user_deleted']['enabled'] );
+		$this->assertSame( [ 'administrator' ], $saved['events']['user_deleted']['roles'] );
+		$this->assertSame( [ 'manage_options' ], $saved['events']['user_deleted']['caps'] );
+
+		$this->assertStringContainsString( 'page=' . Admin_Page::MENU_SLUG, $this->redirected_to );
+		$this->assertStringContainsString( 'updated=1', $this->redirected_to );
+	}
+
+	public function test_save_refuses_an_invalid_nonce_and_stores_nothing(): void {
+		// A logged-in administrator following a forged link from elsewhere.
+		// Without the nonce check this saves whatever the link carried, and
+		// the redirect — not wp_die() — is what ends the request.
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$this->intercept_redirect();
+
+		$_POST = $_REQUEST = [
+			'_wpnonce'   => 'not-a-valid-nonce',
+			'recipients' => 'attacker@example.com',
+			'events'     => [],
+		];
+
+		try {
+			Admin_Page::handle_save();
+			$this->fail( 'handle_save() must refuse a request with an invalid nonce.' );
+		} catch ( WPDieException $e ) {
+			unset( $e );
+		}
+
+		$this->assertFalse( get_option( Settings::OPTION ), 'a forged save must store nothing' );
+	}
+
 	public function test_save_rejects_a_user_without_the_capability(): void {
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'subscriber' ] ) );
+		$this->intercept_redirect();
 
-		$_POST = [ '_wpnonce' => wp_create_nonce( 'user_watch_save' ), 'recipients' => 'x@example.com' ];
+		// The nonce is deliberately invalid, so the two guards fail with
+		// different wording and the message says which one ran first. Setting
+		// _wpnonce in $_POST alone — where check_admin_referer() never looks,
+		// because it reads $_REQUEST — left this passing under either
+		// ordering, and so proved nothing about the capability at all.
+		$_POST = $_REQUEST = [ '_wpnonce' => 'not-a-valid-nonce', 'recipients' => 'x@example.com' ];
 
-		$this->expectException( WPDieException::class );
-		Admin_Page::handle_save();
+		try {
+			Admin_Page::handle_save();
+			$this->fail( 'handle_save() must refuse a user without the capability.' );
+		} catch ( WPDieException $e ) {
+			$this->assertStringContainsString( 'You do not have permission', $e->getMessage() );
+		}
+
+		$this->assertFalse( get_option( Settings::OPTION ) );
+	}
+
+	public function test_render_ticks_the_checkbox_of_an_enabled_event_only(): void {
+		// A saved setting that does not come back to the form is the likeliest
+		// real admin bug here and leaves no trace on screen. checked() emits
+		// checked='checked' with single quotes and its own spacing, so the
+		// assertion looks for the attribute inside the right input rather than
+		// for an exact run of characters.
+		$html = $this->render_with( [
+			'recipients' => 'a@example.com',
+			'events'     => [
+				'user_created' => [ 'enabled' => '1', 'roles' => [], 'caps' => '' ],
+			],
+		] );
+
+		$this->assertMatchesRegularExpression(
+			'/name="events\[user_created\]\[enabled\]"[^>]*checked/',
+			$html
+		);
+		$this->assertDoesNotMatchRegularExpression(
+			'/name="events\[role_changed\]\[enabled\]"[^>]*checked/',
+			$html
+		);
+	}
+
+	public function test_render_confirms_a_save_only_when_the_request_says_so(): void {
+		$settings = [ 'recipients' => 'a@example.com', 'events' => [] ];
+
+		$this->assertStringNotContainsString( 'Settings saved.', $this->render_with( $settings ) );
+
+		$_GET['updated'] = '1';
+
+		$this->assertStringContainsString( 'Settings saved.', $this->render_with( $settings ) );
 	}
 }
