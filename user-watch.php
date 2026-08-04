@@ -17,3 +17,5 @@ define( 'USER_WATCH_VERSION', '0.1.0' );
 define( 'USER_WATCH_DIR', __DIR__ );
 
 require_once __DIR__ . '/includes/class-settings.php';
+require_once __DIR__ . '/includes/class-event.php';
+require_once __DIR__ . '/includes/class-matcher.php';
