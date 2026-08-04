@@ -15,7 +15,7 @@ class Hooks {
 	public static function register(): void {
 		add_action( 'user_register', [ __CLASS__, 'on_user_register' ], 10, 1 );
 		add_action( 'set_user_role', [ __CLASS__, 'on_set_user_role' ], 10, 3 );
-		add_action( 'wp_set_password', [ __CLASS__, 'on_wp_set_password' ], 10, 2 );
+		add_action( 'wp_set_password', [ __CLASS__, 'on_wp_set_password' ], 10, 3 );
 		add_action( 'profile_update', [ __CLASS__, 'on_profile_update' ], 10, 2 );
 		add_action( 'delete_user', [ __CLASS__, 'on_delete_user' ], 10, 3 );
 	}
@@ -62,10 +62,38 @@ class Hooks {
 	/**
 	 * Covers password resets, which never reach profile_update.
 	 *
-	 * @param string $password Plaintext. Deliberately ignored and never stored.
+	 * WordPress also calls wp_set_password() on a *successful login*, when the
+	 * stored hash predates the bcrypt migration: wp_authenticate_username_password()
+	 * and wp_authenticate_email_password() do so behind wp_password_needs_rehash().
+	 * That is the same password being re-hashed, not a change, and reporting it
+	 * would raise a compromise-looking alert for every user of an upgraded site.
+	 *
+	 * The only reliable way to tell a re-hash from a change is to check the
+	 * plaintext against the previous hash: if it still verifies, nothing changed.
+	 * The plaintext is used for that single comparison and for nothing else — it
+	 * is never assigned to an Event, logged, stored, or emailed.
+	 *
+	 * @param string        $password      Plaintext. Compared once, then discarded.
+	 * @param int           $user_id       The user whose password was set.
+	 * @param \WP_User|null $old_user_data User data prior to the update. Added in WP 6.7;
+	 *                                     null on older versions, where no re-hash check
+	 *                                     is possible and the event is reported.
 	 */
-	public static function on_wp_set_password( string $password, int $user_id ): void {
+	public static function on_wp_set_password(
+		#[\SensitiveParameter]
+		string $password,
+		int $user_id,
+		$old_user_data = null
+	): void {
+		$is_rehash = is_object( $old_user_data )
+			&& ! empty( $old_user_data->user_pass )
+			&& wp_check_password( $password, $old_user_data->user_pass );
+
 		unset( $password );
+
+		if ( $is_rehash ) {
+			return;
+		}
 
 		$user = get_userdata( $user_id );
 		if ( ! $user ) {

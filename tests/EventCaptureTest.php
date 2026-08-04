@@ -105,6 +105,68 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$this->assertContains( 'password_changed', $this->buffered_slugs() );
 	}
 
+	/**
+	 * Gives a user a pre-6.8 phpass hash, as any long-lived site still has.
+	 */
+	private function downgrade_password_hash( int $user_id, string $plaintext ): void {
+		global $wpdb;
+
+		require_once ABSPATH . 'wp-includes/class-phpass.php';
+		$hasher = new PasswordHash( 8, true );
+
+		$wpdb->update( $wpdb->users, [ 'user_pass' => $hasher->HashPassword( $plaintext ) ], [ 'ID' => $user_id ] );
+		clean_user_cache( $user_id );
+	}
+
+	public function test_a_login_that_only_rehashes_a_legacy_password_is_not_a_password_change(): void {
+		// Regression guard: core calls wp_set_password() on a *successful login*
+		// when the stored hash predates the bcrypt migration. Nobody changed a
+		// password, so nothing may be reported.
+		$plaintext = 'CorrectHorseBatteryStaple1!';
+		$user_id   = self::factory()->user->create( [
+			'user_login' => 'legacyhashuser',
+			'role'       => 'administrator',
+		] );
+		$this->downgrade_password_hash( $user_id, $plaintext );
+
+		$this->assertTrue(
+			wp_password_needs_rehash( get_userdata( $user_id )->user_pass, $user_id ),
+			'precondition: the stored hash must be one core wants to rehash'
+		);
+
+		Notifier::reset();
+
+		$this->assertInstanceOf(
+			WP_User::class,
+			wp_authenticate_username_password( null, 'legacyhashuser', $plaintext ),
+			'precondition: the login must succeed'
+		);
+
+		$this->assertNotContains( 'password_changed', $this->buffered_slugs() );
+	}
+
+	public function test_a_genuine_reset_is_still_captured_for_a_legacy_hash_user(): void {
+		// The guard above must not swallow real changes for the same users.
+		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		$this->downgrade_password_hash( $user_id, 'the-old-password' );
+		Notifier::reset();
+
+		reset_password( new WP_User( $user_id ), 'a-genuinely-different-password' );
+
+		$this->assertContains( 'password_changed', $this->buffered_slugs() );
+	}
+
+	public function test_a_password_set_without_old_user_data_is_still_reported(): void {
+		// WordPress before 6.7 passes no $old_user_data, so the re-hash check is
+		// impossible. The handler must fail open and report rather than go silent.
+		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		Notifier::reset();
+
+		do_action( 'wp_set_password', 'some-new-password', $user_id );
+
+		$this->assertContains( 'password_changed', $this->buffered_slugs() );
+	}
+
 	public function test_deleting_a_user_captures_their_roles_before_deletion(): void {
 		require_once ABSPATH . 'wp-admin/includes/user.php';
 
