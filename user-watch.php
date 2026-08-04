@@ -22,3 +22,7 @@ require_once __DIR__ . '/includes/class-matcher.php';
 require_once __DIR__ . '/includes/class-notifier.php';
 
 UserWatch\Notifier::register();
+
+require_once __DIR__ . '/includes/class-hooks.php';
+
+UserWatch\Hooks::register();
