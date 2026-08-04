@@ -52,6 +52,37 @@ class AdminPageTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'every user', $html );
 	}
 
+	public function test_render_survives_a_role_filter_stored_as_a_string(): void {
+		// in_array( $role_slug, $config['roles'], true ) fatals on a scalar the
+		// same way the matcher does, so a malformed option takes the settings
+		// screen down too and the admin cannot use the UI to repair it.
+		// The administrator is created before the option is corrupted, so this
+		// exercises render() rather than the factory's own registration.
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		update_option( Settings::OPTION, [
+			'recipients' => 'security@example.com',
+			'events'     => [
+				'user_created' => [ 'enabled' => true, 'roles' => 'administrator', 'caps' => 'manage_options' ],
+			],
+		] );
+
+		ob_start();
+		Admin_Page::render();
+		$html = ob_get_clean();
+
+		// The screen must not merely survive: it must show the filter whoever
+		// wrote the option meant, so the admin can see and correct it.
+		$this->assertStringContainsString(
+			'name="events[user_created][roles][]" value="administrator"  checked=',
+			$html
+		);
+		$this->assertStringContainsString(
+			'name="events[user_created][caps]" value="manage_options"',
+			$html
+		);
+		$this->assertStringContainsString( 'name="recipients" value="security@example.com"', $html );
+	}
+
 	public function test_save_persists_sanitized_settings(): void {
 		// persist() is called directly rather than handle_save(), because
 		// handle_save() ends in exit and would terminate the test process.

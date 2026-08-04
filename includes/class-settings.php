@@ -36,6 +36,64 @@ class Settings {
 		];
 	}
 
+	/**
+	 * Coerces a stored or submitted value into a list of non-empty strings.
+	 *
+	 * The option is not only ever written by sanitize(). WP-CLI's
+	 * `wp option patch`, a migration, a staging-to-production copy, another
+	 * plugin or direct SQL can all leave a bare string where this code expects
+	 * a list, and a hand-built POST can do the same to a submitted field.
+	 *
+	 * A scalar is read as the value whoever wrote it meant rather than thrown
+	 * away. Discarding it would empty the filter, and an enabled event with no
+	 * roles and no capabilities watches every user — so repairing the shape
+	 * would silently widen what is reported, which is the more surprising
+	 * outcome for an admin looking at the settings screen. Splitting on commas
+	 * and whitespace is how the capability field is typed in, and is lossless
+	 * for role slugs, which sanitize_key() leaves neither commas nor spaces in.
+	 *
+	 * Nested arrays, objects and null have no reading as a slug and are
+	 * dropped. Guarding them here also keeps sanitize_key() off values it
+	 * cannot take: its is_scalar() guard only arrived in WP 6.6, and this
+	 * plugin supports 6.2.
+	 *
+	 * @param mixed $value Whatever was stored or submitted.
+	 * @return string[] A re-indexed list with no empty and no duplicate entries.
+	 */
+	private static function string_list( $value ): array {
+		if ( is_scalar( $value ) ) {
+			$value = preg_split( '/[\s,]+/', (string) $value );
+		}
+
+		if ( ! is_array( $value ) ) {
+			return [];
+		}
+
+		$list = [];
+		foreach ( $value as $item ) {
+			if ( ! is_scalar( $item ) ) {
+				continue;
+			}
+
+			$item = trim( (string) $item );
+			if ( '' !== $item ) {
+				$list[] = $item;
+			}
+		}
+
+		return array_values( array_unique( $list ) );
+	}
+
+	/**
+	 * The settings, guaranteed to be structurally valid whatever is stored.
+	 *
+	 * Every event config comes back with a bool `enabled` and string lists for
+	 * `roles` and `caps`, and `recipients` comes back as a list of addresses
+	 * that is_email() accepts. Callers downstream — array_intersect() in the
+	 * matcher, in_array() on the settings screen, wp_mail() in the notifier —
+	 * take these on trust, and a malformed option reaching any of them is fatal
+	 * or silent rather than merely wrong.
+	 */
 	public static function get(): array {
 		$defaults = self::defaults();
 		$stored   = get_option( self::OPTION );
@@ -44,17 +102,41 @@ class Settings {
 			return $defaults;
 		}
 
+		// An address the option was handed directly can be an empty string, and
+		// wp_mail( [ '' ], ... ) fails silently, losing every notification.
+		$recipients = array_values( array_filter(
+			self::string_list( $stored['recipients'] ?? null ),
+			'is_email'
+		) );
+
 		$settings = [
-			'recipients' => isset( $stored['recipients'] ) && is_array( $stored['recipients'] ) && $stored['recipients']
-				? $stored['recipients']
-				: $defaults['recipients'],
+			'recipients' => $recipients ?: $defaults['recipients'],
 			'events'     => [],
 		];
 
+		// Read once, and only if it is safe to subscript: taking an offset off a
+		// stored object is a fatal in its own right, which ?? does not suppress.
+		$stored_events = isset( $stored['events'] ) && is_array( $stored['events'] )
+			? $stored['events']
+			: [];
+
 		foreach ( $defaults['events'] as $slug => $default_config ) {
-			$settings['events'][ $slug ] = isset( $stored['events'][ $slug ] ) && is_array( $stored['events'][ $slug ] )
-				? array_merge( $default_config, $stored['events'][ $slug ] )
-				: $default_config;
+			$config = $stored_events[ $slug ] ?? null;
+
+			if ( ! is_array( $config ) ) {
+				$settings['events'][ $slug ] = $default_config;
+				continue;
+			}
+
+			// Merged first so an absent key still falls back to its default,
+			// then normalised so a present one cannot be the wrong type.
+			$config = array_merge( $default_config, $config );
+
+			$settings['events'][ $slug ] = [
+				'enabled' => ! empty( $config['enabled'] ),
+				'roles'   => self::string_list( $config['roles'] ),
+				'caps'    => self::string_list( $config['caps'] ),
+			];
 		}
 
 		return $settings;
@@ -77,7 +159,7 @@ class Settings {
 		$valid_roles = array_keys( wp_roles()->get_names() );
 
 		$recipients = array_values( array_filter(
-			array_map( 'trim', preg_split( '/[\s,]+/', (string) ( $raw['recipients'] ?? '' ) ) ),
+			self::string_list( $raw['recipients'] ?? null ),
 			'is_email'
 		) );
 
@@ -94,13 +176,19 @@ class Settings {
 				continue;
 			}
 
-			$roles = isset( $submitted['roles'] ) && is_array( $submitted['roles'] )
-				? array_values( array_intersect( array_map( 'sanitize_key', $submitted['roles'] ), $valid_roles ) )
-				: [];
+			$roles = array_values( array_unique( array_intersect(
+				array_map( 'sanitize_key', self::string_list( $submitted['roles'] ?? null ) ),
+				$valid_roles
+			) ) );
 
-			$caps = array_values( array_filter( array_map(
-				'sanitize_key',
-				array_map( 'trim', preg_split( '/[\s,]+/', (string) ( $submitted['caps'] ?? '' ) ) )
+			// The capability field is a comma-separated text input, but a
+			// hand-built request can post events[<slug>][caps][] instead.
+			// Casting that to a string warns — inside persist(), before
+			// wp_safe_redirect(), so with display_errors on the redirect breaks
+			// — and stores the meaningless capability "array", which matches no
+			// role, silently switching the event off behind a "Settings saved."
+			$caps = array_values( array_unique( array_filter(
+				array_map( 'sanitize_key', self::string_list( $submitted['caps'] ?? null ) )
 			) ) );
 
 			$events[ $slug ] = [

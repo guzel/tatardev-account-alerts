@@ -446,6 +446,52 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$this->assertNotContains( 'user_deleted', $this->buffered_slugs() );
 	}
 
+	/**
+	 * Stores an event filter exactly as given, bypassing sanitize().
+	 *
+	 * @param mixed $roles Whatever ends up under events[user_created][roles].
+	 */
+	private function store_raw_user_created_roles( $roles ): void {
+		update_option( Settings::OPTION, [
+			'recipients' => [ 'watch@example.com' ],
+			'events'     => [
+				'user_created' => [ 'enabled' => true, 'roles' => $roles, 'caps' => '' ],
+			],
+		] );
+	}
+
+	public function test_a_registration_survives_a_role_filter_stored_as_a_string(): void {
+		// `wp option patch`, a migration, a staging-to-production option copy,
+		// another plugin or direct SQL can leave a bare string where the plugin
+		// expects a list. user_register is the last statement of
+		// wp_insert_user() (wp-includes/user.php:2692), so a TypeError there
+		// leaves a fully created user row, meta and role behind while the caller
+		// sees a failure — every registration on a site with open signup 500s.
+		$this->store_raw_user_created_roles( 'administrator' );
+
+		$user_id = wp_insert_user( [
+			'user_login' => 'corruptopt',
+			'user_pass'  => 'initial-pass',
+			'user_email' => 'corruptopt@example.com',
+			'role'       => 'administrator',
+		] );
+
+		$this->assertIsInt( $user_id, 'registration must survive a malformed stored option' );
+		$this->assertContains( 'user_created', $this->buffered_slugs() );
+	}
+
+	public function test_a_role_filter_stored_as_a_string_still_filters(): void {
+		// Reading the scalar as the one role it names keeps the filter the
+		// writer meant. Discarding it would leave no filter at all, and an
+		// enabled event with no filter watches every user — so a repair would
+		// silently start reporting every subscriber signup.
+		$this->store_raw_user_created_roles( 'administrator' );
+
+		self::factory()->user->create( [ 'role' => 'subscriber' ] );
+
+		$this->assertNotContains( 'user_created', $this->buffered_slugs() );
+	}
+
 	public function test_an_unwatched_role_is_filtered_out(): void {
 		update_option( Settings::OPTION, Settings::sanitize( [
 			'recipients' => 'watch@example.com',
