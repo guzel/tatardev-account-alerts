@@ -23,9 +23,12 @@ class Hooks {
 	public static function register(): void {
 		add_action( 'user_register', [ __CLASS__, 'on_user_register' ], 10, 1 );
 		add_action( 'set_user_role', [ __CLASS__, 'on_set_user_role' ], 10, 3 );
+		add_action( 'add_user_role', [ __CLASS__, 'on_add_user_role' ], 10, 2 );
+		add_action( 'remove_user_role', [ __CLASS__, 'on_remove_user_role' ], 10, 2 );
 		add_action( 'wp_set_password', [ __CLASS__, 'on_wp_set_password' ], 10, 3 );
 		add_action( 'profile_update', [ __CLASS__, 'on_profile_update' ], 10, 2 );
 		add_action( 'delete_user', [ __CLASS__, 'on_delete_user' ], 10, 3 );
+		add_action( 'wpmu_delete_user', [ __CLASS__, 'on_wpmu_delete_user' ], 10, 2 );
 		add_filter( 'insert_user_meta', [ __CLASS__, 'note_stale_user_cache' ], 10, 3 );
 	}
 
@@ -120,6 +123,116 @@ class Hooks {
 			array_values( $old_roles ),
 			'' === $role ? [] : [ $role ]
 		) );
+	}
+
+	/**
+	 * Covers a role granted alongside the ones a user already has.
+	 *
+	 * WP_User::add_role() (wp-includes/class-wp-user.php:553-576) fires only
+	 * add_user_role, never set_user_role, so a subscriber handed the
+	 * administrator role this way — by a plugin, an mu-plugin, a WP-CLI script
+	 * or attacker code — produces no set_user_role event at all. The user ends
+	 * up with both roles and the escalation goes unreported.
+	 *
+	 * The action fires at :575, after the meta write and after get_role_caps()
+	 * has rebuilt the role list, so the user now reads as having the new role.
+	 * That makes the current roles the new side of the change, and the current
+	 * roles without $role the old side.
+	 *
+	 * @param int    $user_id The user who was given the role.
+	 * @param string $role    The role added.
+	 */
+	public static function on_add_user_role( int $user_id, string $role ): void {
+		if ( self::is_inside_set_role() ) {
+			return;
+		}
+
+		$user = self::fresh_userdata( $user_id );
+		if ( ! $user ) {
+			return;
+		}
+
+		$new_roles = array_values( (array) $user->roles );
+
+		self::consider( new Event(
+			'role_changed',
+			$user_id,
+			$user->user_login,
+			$user->user_email,
+			array_values( array_diff( $new_roles, [ $role ] ) ),
+			$new_roles
+		) );
+	}
+
+	/**
+	 * Covers a single role taken away while others remain.
+	 *
+	 * WP_User::remove_role() (wp-includes/class-wp-user.php:585-604) is the
+	 * mirror of add_role() and fires only remove_user_role, at :603 — again
+	 * after the write, so the role is already gone from the user by the time
+	 * this runs. The old side is therefore the current roles plus $role.
+	 *
+	 * Reconstructing the old set that way cannot restore where $role sat in
+	 * the original order, so it is appended. A role set is unordered and the
+	 * notification names roles rather than positions, so nothing depends on it.
+	 *
+	 * @param int    $user_id The user the role was taken from.
+	 * @param string $role    The role removed.
+	 */
+	public static function on_remove_user_role( int $user_id, string $role ): void {
+		if ( self::is_inside_set_role() ) {
+			return;
+		}
+
+		$user = self::fresh_userdata( $user_id );
+		if ( ! $user ) {
+			return;
+		}
+
+		$new_roles = array_values( (array) $user->roles );
+
+		self::consider( new Event(
+			'role_changed',
+			$user_id,
+			$user->user_login,
+			$user->user_email,
+			array_values( array_unique( array_merge( $new_roles, [ $role ] ) ) ),
+			$new_roles
+		) );
+	}
+
+	/**
+	 * Whether the role action now firing came from WP_User::set_role().
+	 *
+	 * set_role() does not only fire set_user_role. It fires remove_user_role
+	 * for every role it drops and add_user_role for the one it sets
+	 * (wp-includes/class-wp-user.php:645 and :650) *before* set_user_role at :663,
+	 * so one ordinary promotion reaches all three handlers.
+	 *
+	 * Those extra two must be ignored, and not merely because three events for
+	 * one change would be two too many. set_role() rewrites $this->roles at
+	 * :630 before it fires any of them, so a remove_user_role handler that
+	 * reconstructs the old set from the current roles would report a user
+	 * promoted to administrator as having already been an administrator
+	 * beforehand — a role change reported the wrong way round, which is worse
+	 * than one not reported at all. Only set_user_role carries the real old
+	 * set, and on_set_user_role() already handles it.
+	 *
+	 * The call stack is the only thing that tells the cases apart: the actions
+	 * are identical and core passes nothing that says where they came from.
+	 */
+	private static function is_inside_set_role(): bool {
+		// do_action() -> WP_Hook::do_action() -> WP_Hook::apply_filters() ->
+		// the handler puts set_role() at the sixth frame counting this one.
+		// The rest are slack for anything that wraps the call.
+		foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, 10 ) as $frame ) {
+			if ( 'set_role' === ( $frame['function'] ?? '' )
+				&& is_a( $frame['class'] ?? '', \WP_User::class, true ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -224,6 +337,40 @@ class Hooks {
 			$roles,
 			$roles
 		) );
+	}
+
+	/**
+	 * Covers deletion of an account from a network install.
+	 *
+	 * Network Admin -> Users -> "Delete permanently" goes through
+	 * wpmu_delete_user() (wp-admin/includes/ms.php:145), which never fires
+	 * delete_user: an administrator can be erased from a network without a
+	 * delete_user listener hearing anything. It fires wpmu_delete_user at :173
+	 * and deleted_user at :211.
+	 *
+	 * wpmu_delete_user is the one to take. It fires before the row is removed,
+	 * so the roles can be read whether or not the WP_User is passed, whereas
+	 * deleted_user fires after the delete and after clean_user_cache(), where
+	 * the only surviving description of the user is the object in the argument
+	 * — and that argument only carries a WP_User since WP 5.5.
+	 *
+	 * deleted_user is deliberately not hooked as well: it fires on both paths,
+	 * so hooking it would buffer a second event for every single-site deletion,
+	 * where wp_delete_user() fires delete_user and deleted_user in turn.
+	 *
+	 * remove_user_from_blog() is not hooked either. It removes a user from one
+	 * site of a network and leaves the account in place, which is a different
+	 * event from the one this reports; wpmu_delete_user() calls it once per
+	 * site, so hooking it would also report an account deletion once per site
+	 * the user belonged to.
+	 *
+	 * @param int      $user_id ID of the user about to be deleted.
+	 * @param \WP_User $user    The user about to be deleted. Passed since WP 5.5;
+	 *                          on_delete_user() re-reads the row without it, which
+	 *                          still works here because the row is still there.
+	 */
+	public static function on_wpmu_delete_user( int $user_id, $user = null ): void {
+		self::on_delete_user( $user_id, null, $user );
 	}
 
 	/**

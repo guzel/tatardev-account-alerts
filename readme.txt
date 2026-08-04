@@ -19,12 +19,16 @@ Events:
 * User account created
 * Password changed, including resets started from "Lost your password?"
 * Role changed, showing the previous and the new role
-* User account deleted
+* User account deleted, including deletion from a network's Users screen
 
 For each event you choose the roles it applies to, and optionally a list of
 capabilities. An event with no roles and no capabilities selected applies to
 every user. Matching considers both sides of a role change, so watching
 "Administrator" covers both promotions to and demotions from that role.
+
+Role changes are caught however they are made: by replacing a user's role from
+the Users screen, and equally by code that adds a second role to a user or
+takes one away without touching the rest.
 
 When several matching events happen in one request — a bulk role change, for
 example — you receive a single digest rather than one email per user.
@@ -35,8 +39,20 @@ example — you receive a single digest rather than one email per user.
 
 No. User Watch observes WordPress action hooks, so a privilege change written
 straight to the database with an SQL client never runs PHP and is invisible to
-it. The same applies to capabilities granted with add_cap() without a role
-change.
+it.
+
+= Are capabilities granted with add_cap() reported? =
+
+No. A capability given to one user with add_cap(), rather than through a role,
+changes no role and fires no action of its own, so there is nothing to observe
+and no role change to report. Role changes themselves are caught whichever
+function makes them, add_role() and remove_role() included.
+
+= Does it report deletions on a network install? =
+
+Yes. Deleting an account from Network Admin -> Users is reported, as is
+deleting a user from a single site. Removing someone from one site of a network
+without deleting their account is not an account deletion and is not reported.
 
 = Can I send to more than one address? =
 

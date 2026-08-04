@@ -76,6 +76,70 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$this->assertSame( [ 'administrator' ], $events[0]->new_roles );
 	}
 
+	public function test_adding_a_role_is_reported_as_a_role_change(): void {
+		// WP_User::add_role() fires add_user_role and nothing else, so a
+		// promotion written this way — by a plugin, an mu-plugin, WP-CLI or
+		// attacker code — is invisible to a set_user_role-only listener.
+		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+		Notifier::reset();
+
+		( new WP_User( $user_id ) )->add_role( 'administrator' );
+
+		$events = Notifier::buffered();
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'role_changed', $events[0]->slug );
+		$this->assertSame( [ 'subscriber' ], $events[0]->old_roles );
+		$this->assertSame( [ 'subscriber', 'administrator' ], $events[0]->new_roles );
+	}
+
+	public function test_removing_one_of_several_roles_is_reported_as_a_role_change(): void {
+		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+		( new WP_User( $user_id ) )->add_role( 'editor' );
+		Notifier::reset();
+
+		( new WP_User( $user_id ) )->remove_role( 'editor' );
+
+		$events = Notifier::buffered();
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'role_changed', $events[0]->slug );
+		$this->assertSame( [ 'subscriber', 'editor' ], $events[0]->old_roles );
+		$this->assertSame( [ 'subscriber' ], $events[0]->new_roles );
+	}
+
+	public function test_a_role_added_alongside_an_existing_one_is_reported_once(): void {
+		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+		Notifier::reset();
+
+		( new WP_User( $user_id ) )->add_role( 'administrator' );
+
+		$sent = [];
+		$this->capture_mail( $sent );
+		Notifier::flush();
+
+		$this->assertCount( 1, $sent );
+		$this->assertStringContainsString( 'Previous role: Subscriber', $sent[0]['message'] );
+		$this->assertStringContainsString( 'New role: Subscriber, Administrator', $sent[0]['message'] );
+	}
+
+	public function test_set_role_is_reported_once_despite_its_internal_add_and_remove(): void {
+		// WP_User::set_role() fires remove_user_role for every old role and
+		// add_user_role for the new one before it fires set_user_role
+		// (wp-includes/class-wp-user.php:645 and :650). Listening to those must not
+		// turn one promotion into three events, nor invent an old role set that
+		// already contains the new role.
+		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+		( new WP_User( $user_id ) )->add_role( 'editor' );
+		Notifier::reset();
+
+		( new WP_User( $user_id ) )->set_role( 'administrator' );
+
+		$events = Notifier::buffered();
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'role_changed', $events[0]->slug );
+		$this->assertSame( [ 'subscriber', 'editor' ], $events[0]->old_roles );
+		$this->assertSame( [ 'administrator' ], $events[0]->new_roles );
+	}
+
 	public function test_changing_a_password_through_wp_update_user_is_captured(): void {
 		$user_id = self::factory()->user->create( [ 'role' => 'editor' ] );
 		Notifier::reset();
@@ -294,6 +358,75 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$this->assertCount( 1, $events );
 		$this->assertSame( 'user_deleted', $events[0]->slug );
 		$this->assertSame( [ 'administrator' ], $events[0]->old_roles );
+	}
+
+	public function test_a_network_deletion_is_captured(): void {
+		// wpmu_delete_user() (wp-admin/includes/ms.php:145) never fires
+		// delete_user, so Network Admin -> Users -> "Delete permanently" is
+		// invisible to a delete_user-only listener. It fires wpmu_delete_user
+		// with the WP_User while the row is still there, which is the last
+		// point at which the roles can be read.
+		//
+		// This install is single site, so the action is fired directly rather
+		// than through wpmu_delete_user() itself; the handler is what is under
+		// test, and it is reached the same way on a network install.
+		$user_id = self::factory()->user->create( [
+			'user_login' => 'networkadmin',
+			'role'       => 'administrator',
+		] );
+		Notifier::reset();
+
+		do_action( 'wpmu_delete_user', $user_id, new WP_User( $user_id ) );
+
+		$events = Notifier::buffered();
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'user_deleted', $events[0]->slug );
+		$this->assertSame( 'networkadmin', $events[0]->user_login );
+		$this->assertSame( [ 'administrator' ], $events[0]->old_roles );
+	}
+
+	public function test_a_real_network_deletion_is_captured(): void {
+		// The same event through the real function rather than the raw action.
+		// Only runnable on a network install: WP_MULTISITE=1 ./vendor/bin/phpunit
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Requires a network install (WP_MULTISITE=1).' );
+		}
+
+		require_once ABSPATH . 'wp-admin/includes/ms.php';
+
+		$user_id = self::factory()->user->create( [
+			'user_login' => 'realnetworkadmin',
+			'role'       => 'administrator',
+		] );
+		Notifier::reset();
+
+		$this->assertTrue( wpmu_delete_user( $user_id ) );
+		$this->assertFalse( get_userdata( $user_id ), 'precondition: the account must really be gone' );
+
+		$events = Notifier::buffered();
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'user_deleted', $events[0]->slug );
+		$this->assertSame( 'realnetworkadmin', $events[0]->user_login );
+		$this->assertSame( [ 'administrator' ], $events[0]->old_roles );
+	}
+
+	public function test_a_single_site_deletion_still_sends_exactly_one_email(): void {
+		// wp_delete_user() fires delete_user and then deleted_user, and on a
+		// network install wpmu_delete_user() is a third way in. One deletion
+		// must remain one report.
+		require_once ABSPATH . 'wp-admin/includes/user.php';
+
+		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		Notifier::reset();
+
+		wp_delete_user( $user_id );
+
+		$sent = [];
+		$this->capture_mail( $sent );
+		Notifier::flush();
+
+		$this->assertCount( 1, $sent );
+		$this->assertStringContainsString( 'User account deleted', $sent[0]['message'] );
 	}
 
 	public function test_a_disabled_event_is_never_buffered(): void {
