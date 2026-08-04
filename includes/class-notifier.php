@@ -138,7 +138,9 @@ class Notifier {
 			'role_changed' === $last->slug ? $first->old_roles : $last->old_roles,
 			$last->new_roles,
 			$last->actor_id,
-			$last->occurred_at
+			$last->occurred_at,
+			$last->actor_login,
+			$last->actor_email
 		);
 	}
 
@@ -179,7 +181,7 @@ class Notifier {
 			);
 		}
 
-		$lines[] = sprintf( __( 'Changed by: %s', 'user-watch' ), self::actor_label( $event->actor_id ) );
+		$lines[] = sprintf( __( 'Changed by: %s', 'user-watch' ), self::actor_label( $event ) );
 		$lines[] = sprintf( __( 'Date (UTC): %s', 'user-watch' ), $event->occurred_at );
 
 		return implode( "\n", $lines );
@@ -201,12 +203,21 @@ class Notifier {
 		return implode( ', ', $labels );
 	}
 
-	private static function actor_label( int $actor_id ): string {
-		if ( $actor_id > 0 ) {
-			$actor = get_userdata( $actor_id );
-			if ( $actor ) {
-				return sprintf( '%s (%s)', $actor->user_login, $actor->user_email );
+	/**
+	 * Names the actor from the snapshot the event took at hook time.
+	 *
+	 * Looking the actor up here instead would report an administrator who
+	 * deleted their own account as no actor at all, which is not merely vague
+	 * but false. Only an event that carries no actor at all gets that wording.
+	 */
+	private static function actor_label( Event $event ): string {
+		if ( $event->actor_id > 0 ) {
+			if ( '' !== $event->actor_login ) {
+				return sprintf( '%s (%s)', $event->actor_login, $event->actor_email );
 			}
+
+			/* translators: %d: numeric ID of the user who made the change. */
+			return sprintf( __( 'user ID %d', 'user-watch' ), $event->actor_id );
 		}
 
 		return __( 'not attributable to a logged-in user', 'user-watch' );

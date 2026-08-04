@@ -144,6 +144,62 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'New role: Administrator', $sent[0]['message'] );
 	}
 
+	public function test_a_combined_update_captures_the_new_email_on_the_role_change(): void {
+		// wp_insert_user() calls set_role() before it calls clean_user_cache(),
+		// so the cached user still holds the pre-update row when the role event
+		// is captured. The capture must not carry the old email.
+		$user_id = self::factory()->user->create( [
+			'user_login' => 'combo3',
+			'user_email' => 'stale@example.com',
+			'role'       => 'subscriber',
+		] );
+		Notifier::reset();
+
+		wp_update_user( [
+			'ID'         => $user_id,
+			'user_pass'  => 'a-brand-new-password',
+			'user_email' => 'fresh@example.com',
+			'role'       => 'administrator',
+		] );
+
+		$role_events = array_values( array_filter(
+			Notifier::buffered(),
+			fn( $e ) => 'role_changed' === $e->slug
+		) );
+
+		$this->assertCount( 1, $role_events );
+		$this->assertSame( 'fresh@example.com', $role_events[0]->user_email );
+	}
+
+	public function test_removing_every_role_captures_an_empty_role_set(): void {
+		// The "- No role for this site -" bulk action in wp-admin/users.php
+		// calls set_role( '' ). An array holding one empty string is not an
+		// empty role set, and reads as a role with no name.
+		$user_id = self::factory()->user->create( [ 'role' => 'editor' ] );
+		Notifier::reset();
+
+		( new WP_User( $user_id ) )->set_role( '' );
+
+		$events = Notifier::buffered();
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'role_changed', $events[0]->slug );
+		$this->assertSame( [], $events[0]->new_roles );
+	}
+
+	public function test_removing_every_role_is_reported_as_none(): void {
+		$user_id = self::factory()->user->create( [ 'role' => 'editor' ] );
+		Notifier::reset();
+
+		( new WP_User( $user_id ) )->set_role( '' );
+
+		$sent = [];
+		$this->capture_mail( $sent );
+		Notifier::flush();
+
+		$this->assertCount( 1, $sent );
+		$this->assertStringContainsString( 'New role: None', $sent[0]['message'] );
+	}
+
 	public function test_a_profile_save_that_does_not_touch_the_password_is_not_a_password_change(): void {
 		$user_id = self::factory()->user->create( [ 'role' => 'editor' ] );
 		Notifier::reset();

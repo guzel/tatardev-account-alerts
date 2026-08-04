@@ -189,6 +189,36 @@ class NotifierTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'admin_jane', $this->sent[0]['message'] );
 	}
 
+	public function test_body_names_an_actor_who_deleted_their_own_account(): void {
+		// The case attribution matters most in: an administrator deletes their
+		// own account, so by flush time there is nothing left to look up. The
+		// event was built while they still existed and must still name them.
+		require_once ABSPATH . 'wp-admin/includes/user.php';
+
+		$actor_id = self::factory()->user->create( [
+			'user_login' => 'selfdeleter',
+			'user_email' => 'selfdeleter@example.com',
+			'role'       => 'administrator',
+		] );
+		wp_set_current_user( $actor_id );
+
+		// Built at hook time, while the actor is still in the database.
+		$event = new Event( 'user_deleted', $actor_id, 'selfdeleter', 'selfdeleter@example.com', [ 'administrator' ], [] );
+
+		wp_delete_user( $actor_id );
+
+		// Drop whatever the real hooks buffered; this test is about the flush.
+		Notifier::reset();
+		Notifier::add( $event );
+		Notifier::flush();
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertStringContainsString(
+			'Changed by: selfdeleter (selfdeleter@example.com)',
+			$this->sent[0]['message']
+		);
+	}
+
 	public function test_body_is_explicit_when_the_actor_is_unknown(): void {
 		wp_set_current_user( 0 );
 
@@ -196,5 +226,15 @@ class NotifierTest extends WP_UnitTestCase {
 		Notifier::flush();
 
 		$this->assertStringContainsString( 'not attributable', $this->sent[0]['message'] );
+	}
+
+	public function test_an_actor_who_could_not_be_named_is_still_reported_as_an_actor(): void {
+		// There was an actor; only their name is missing. Saying the change is
+		// not attributable to a logged-in user would be a false statement.
+		Notifier::add( new Event( 'password_changed', 5, 'jo', 'jo@example.com', [ 'administrator' ], [ 'administrator' ], 987654 ) );
+		Notifier::flush();
+
+		$this->assertStringContainsString( 'Changed by: user ID 987654', $this->sent[0]['message'] );
+		$this->assertStringNotContainsString( 'not attributable', $this->sent[0]['message'] );
 	}
 }

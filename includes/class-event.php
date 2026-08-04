@@ -11,6 +11,15 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Everything the notifier needs is captured here at hook time. Nothing is
  * re-read later: by the time the buffer flushes on `shutdown`, a deleted
  * user no longer exists in the database.
+ *
+ * That applies to the actor as much as to the subject. An administrator who
+ * deletes their own account is gone by `shutdown`, and that is precisely the
+ * event whose attribution matters most, so the actor's login and email are
+ * snapshotted here too. They are looked up from `actor_id` when the caller
+ * does not supply them, which keeps the lookup at hook time.
+ *
+ * `actor_login` and `actor_email` are empty when there is no actor
+ * (`actor_id` 0), and also when the actor was already gone at hook time.
  */
 class Event {
 	public string $slug;
@@ -23,6 +32,8 @@ class Event {
 	public array $new_roles;
 	public int $actor_id;
 	public string $occurred_at;
+	public string $actor_login;
+	public string $actor_email;
 
 	public function __construct(
 		string $slug,
@@ -32,7 +43,9 @@ class Event {
 		array $old_roles = [],
 		array $new_roles = [],
 		?int $actor_id = null,
-		?string $occurred_at = null
+		?string $occurred_at = null,
+		?string $actor_login = null,
+		?string $actor_email = null
 	) {
 		$this->slug        = $slug;
 		$this->user_id     = $user_id;
@@ -42,6 +55,16 @@ class Event {
 		$this->new_roles   = array_values( $new_roles );
 		$this->actor_id    = $actor_id ?? get_current_user_id();
 		$this->occurred_at = $occurred_at ?? gmdate( 'Y-m-d H:i:s' );
+
+		if ( null === $actor_login || null === $actor_email ) {
+			$actor = $this->actor_id > 0 ? get_userdata( $this->actor_id ) : false;
+
+			$actor_login ??= $actor ? $actor->user_login : '';
+			$actor_email ??= $actor ? $actor->user_email : '';
+		}
+
+		$this->actor_login = $actor_login;
+		$this->actor_email = $actor_email;
 	}
 
 	/**

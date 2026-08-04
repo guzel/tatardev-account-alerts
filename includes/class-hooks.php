@@ -12,12 +12,70 @@ if ( ! defined( 'ABSPATH' ) ) {
  * downstream needs to know which core action produced an event.
  */
 class Hooks {
+	/**
+	 * User IDs whose row wp_insert_user() has rewritten during this request
+	 * without yet clearing the cache that still describes the old row.
+	 *
+	 * @var array<int,true>
+	 */
+	private static array $cache_is_stale = [];
+
 	public static function register(): void {
 		add_action( 'user_register', [ __CLASS__, 'on_user_register' ], 10, 1 );
 		add_action( 'set_user_role', [ __CLASS__, 'on_set_user_role' ], 10, 3 );
 		add_action( 'wp_set_password', [ __CLASS__, 'on_wp_set_password' ], 10, 3 );
 		add_action( 'profile_update', [ __CLASS__, 'on_profile_update' ], 10, 2 );
 		add_action( 'delete_user', [ __CLASS__, 'on_delete_user' ], 10, 3 );
+		add_filter( 'insert_user_meta', [ __CLASS__, 'note_stale_user_cache' ], 10, 3 );
+	}
+
+	/**
+	 * Notes that the cached copy of a user has just been left behind by a write.
+	 *
+	 * wp_insert_user() writes the users row (wp-includes/user.php:2553) and then
+	 * calls set_role() (:2641) while the object cache still holds the row as it
+	 * was before the write — clean_user_cache() only runs afterwards, at :2646.
+	 * A get_userdata() from the set_user_role hook therefore reads the old
+	 * email, so a wp_update_user() that changes the email and the role in one
+	 * call captures a role change against the previous address.
+	 *
+	 * This filter fires at :2598, after the write and before the role change,
+	 * which makes it the last point at which the staleness can be recorded
+	 * without a query of its own. Only updates are noted: on a creation there is
+	 * no earlier row to be stale.
+	 *
+	 * The meta is passed straight back; nothing here changes it.
+	 *
+	 * @param array    $meta   Meta values and keys for the user.
+	 * @param \WP_User $user   The user being created or updated.
+	 * @param bool     $update Whether the user is being updated rather than created.
+	 * @return array The meta, unchanged.
+	 */
+	public static function note_stale_user_cache( $meta, $user, $update = false ) {
+		if ( $update && is_object( $user ) ) {
+			self::$cache_is_stale[ (int) $user->ID ] = true;
+		}
+
+		return $meta;
+	}
+
+	/**
+	 * The user as they are now, re-read only when the cache is known to be stale.
+	 *
+	 * Role changes made the ordinary way — WP_User::set_role(), as the Users
+	 * screen does for every user in a bulk promotion — leave the users row
+	 * untouched, so the cached copy is accurate and free. Paying for a query on
+	 * each of those to fix the one case that needs it would be the wrong trade.
+	 *
+	 * @return \WP_User|false
+	 */
+	private static function fresh_userdata( int $user_id ) {
+		if ( isset( self::$cache_is_stale[ $user_id ] ) ) {
+			unset( self::$cache_is_stale[ $user_id ] );
+			clean_user_cache( $user_id );
+		}
+
+		return get_userdata( $user_id );
 	}
 
 	public static function on_user_register( int $user_id ): void {
@@ -43,8 +101,13 @@ class Hooks {
 		) );
 	}
 
+	/**
+	 * @param string $role The new role. Empty when every role is being removed:
+	 *                     that is what the "No role for this site" bulk action
+	 *                     in wp-admin/users.php passes.
+	 */
 	public static function on_set_user_role( int $user_id, string $role, array $old_roles ): void {
-		$user = get_userdata( $user_id );
+		$user = self::fresh_userdata( $user_id );
 		if ( ! $user ) {
 			return;
 		}
@@ -55,7 +118,7 @@ class Hooks {
 			$user->user_login,
 			$user->user_email,
 			array_values( $old_roles ),
-			[ $role ]
+			'' === $role ? [] : [ $role ]
 		) );
 	}
 
@@ -104,10 +167,25 @@ class Hooks {
 	}
 
 	/**
-	 * Covers password changes made through wp_update_user(), which do not fire
-	 * wp_set_password because wp_insert_user() only fires it when creating.
+	 * Reports a password change by comparing the stored hash before and after
+	 * the write, for the paths that change a password without announcing it.
 	 *
-	 * @param \WP_User $old_user_data
+	 * wp_update_user() is not one of them: it fires wp_set_password() itself
+	 * (wp-includes/user.php:2750, since WP 6.2), so on_wp_set_password() has
+	 * already reported that change by the time this runs. What is left over is
+	 * every path that reaches the row through wp_insert_user() directly, which
+	 * fires wp_set_password() only when creating a user (:2561) — a plugin or
+	 * an importer calling wp_insert_user() with an existing ID and a new
+	 * user_pass produces no other signal at all. profile_update is the last
+	 * hook in wp_insert_user() that still sees both sides of the write, so the
+	 * comparison is possible here and nowhere later.
+	 *
+	 * On wp_update_user() this does buffer the same change a second time. That
+	 * is not waste: this one runs after the row is written and after the cache
+	 * is cleared, so its snapshot is the one that describes the user as they
+	 * now are, and Notifier::collapse() keeps it and drops the earlier one.
+	 *
+	 * @param \WP_User $old_user_data User data prior to the update.
 	 */
 	public static function on_profile_update( int $user_id, $old_user_data ): void {
 		$user = get_userdata( $user_id );
