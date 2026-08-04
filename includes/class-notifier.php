@@ -46,8 +46,12 @@ class Notifier {
 	public static function flush(): void {
 		$events = self::prepare( self::$buffer );
 
-		// Clear before sending so a re-entrant flush cannot send twice.
-		self::$buffer = [];
+		// Clear before sending so a re-entrant flush cannot send twice. The
+		// created list belongs to the same batch: keeping it past a flush would
+		// silently suppress a genuine later promotion of that user, which is
+		// exactly what a provision-then-promote script does.
+		self::$buffer  = [];
+		self::$created = [];
 
 		if ( ! $events ) {
 			return;
@@ -76,12 +80,13 @@ class Notifier {
 	}
 
 	/**
+	 * One event per slug and user, in order of first appearance.
+	 *
 	 * @param Event[] $events
 	 * @return Event[]
 	 */
 	private static function prepare( array $events ): array {
-		$kept = [];
-		$seen = [];
+		$groups = [];
 
 		foreach ( $events as $event ) {
 			// Role and password events for a user created this request are
@@ -91,16 +96,50 @@ class Notifier {
 				continue;
 			}
 
-			$key = $event->slug . ':' . $event->user_id;
-			if ( isset( $seen[ $key ] ) ) {
-				continue;
-			}
-
-			$seen[ $key ] = true;
-			$kept[]       = $event;
+			// Keyed by first appearance, so the digest keeps the order the
+			// events happened in.
+			$groups[ $event->slug . ':' . $event->user_id ][] = $event;
 		}
 
-		return $kept;
+		return array_values( array_map( [ __CLASS__, 'collapse' ], $groups ) );
+	}
+
+	/**
+	 * Reduce everything one user accumulated under one slug to a single event
+	 * that is true at the end of the request.
+	 *
+	 * The last event holds the freshest snapshot, so that is the one described:
+	 * wp_update_user() fires wp_set_password() before it writes the row and
+	 * profile_update() after it, and the earlier of those two describes a user
+	 * who no longer exists in that shape.
+	 *
+	 * A role change is the exception, because it is a transition rather than a
+	 * snapshot and has to span the whole request. Its old side comes from the
+	 * first event and its new side from the last, so subscriber -> editor ->
+	 * administrator reports subscriber -> administrator: reporting the first
+	 * transition alone would name a role the user does not have and hide the
+	 * escalation behind it.
+	 *
+	 * @param Event[] $group Non-empty, in the order the events were buffered.
+	 */
+	private static function collapse( array $group ): Event {
+		if ( 1 === count( $group ) ) {
+			return $group[0];
+		}
+
+		$first = $group[0];
+		$last  = $group[ count( $group ) - 1 ];
+
+		return new Event(
+			$last->slug,
+			$last->user_id,
+			$last->user_login,
+			$last->user_email,
+			'role_changed' === $last->slug ? $first->old_roles : $last->old_roles,
+			$last->new_roles,
+			$last->actor_id,
+			$last->occurred_at
+		);
 	}
 
 	private static function single_subject( Event $event ): string {

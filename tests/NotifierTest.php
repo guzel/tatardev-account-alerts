@@ -61,6 +61,55 @@ class NotifierTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( '2 ', $this->sent[0]['subject'] );
 	}
 
+	public function test_a_repeated_event_is_described_from_the_latest_snapshot(): void {
+		// wp_update_user() buffers the same password change twice, once from
+		// before the row is written and once from after. Keeping the earlier
+		// one describes a user who no longer exists in that shape.
+		Notifier::add( new Event( 'password_changed', 5, 'combo', 'old@example.com', [ 'subscriber' ], [ 'subscriber' ], 0, '2026-08-04 10:00:00' ) );
+		Notifier::add( new Event( 'password_changed', 5, 'combo', 'new@example.com', [ 'administrator' ], [ 'administrator' ], 0, '2026-08-04 10:00:01' ) );
+		Notifier::flush();
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertStringContainsString( 'User: combo (new@example.com)', $this->sent[0]['message'] );
+		$this->assertStringNotContainsString( 'old@example.com', $this->sent[0]['message'] );
+		$this->assertStringContainsString( 'Role: Administrator', $this->sent[0]['message'] );
+		$this->assertStringContainsString( '2026-08-04 10:00:01', $this->sent[0]['message'] );
+	}
+
+	public function test_two_role_changes_report_the_span_of_the_whole_request(): void {
+		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'subscriber' ], [ 'editor' ] ) );
+		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'editor' ], [ 'administrator' ] ) );
+		Notifier::flush();
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertStringContainsString( 'Previous role: Subscriber', $this->sent[0]['message'] );
+		$this->assertStringContainsString( 'New role: Administrator', $this->sent[0]['message'] );
+		$this->assertStringNotContainsString( 'Editor', $this->sent[0]['message'] );
+	}
+
+	public function test_a_role_change_that_ends_where_it_started_is_not_reported_as_a_demotion(): void {
+		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'administrator' ], [ 'editor' ] ) );
+		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'editor' ], [ 'administrator' ] ) );
+		Notifier::flush();
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertStringContainsString( 'Previous role: Administrator', $this->sent[0]['message'] );
+		$this->assertStringContainsString( 'New role: Administrator', $this->sent[0]['message'] );
+	}
+
+	public function test_collapsing_keeps_the_order_of_first_appearance(): void {
+		Notifier::add( new Event( 'password_changed', 5, 'first', 'first@example.com', [ 'administrator' ], [ 'administrator' ] ) );
+		Notifier::add( new Event( 'role_changed', 6, 'second', 'second@example.com', [ 'subscriber' ], [ 'editor' ] ) );
+		Notifier::add( new Event( 'password_changed', 5, 'first', 'first@example.com', [ 'administrator' ], [ 'administrator' ] ) );
+		Notifier::flush();
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertLessThan(
+			strpos( $this->sent[0]['message'], 'second@example.com' ),
+			strpos( $this->sent[0]['message'], 'first@example.com' )
+		);
+	}
+
 	public function test_role_change_is_suppressed_for_a_user_created_this_request(): void {
 		Notifier::mark_created( 9 );
 		Notifier::add( $this->event( 'user_created', 9 ) );
@@ -102,6 +151,20 @@ class NotifierTest extends WP_UnitTestCase {
 		Notifier::flush();
 
 		$this->assertCount( 1, $this->sent );
+	}
+
+	public function test_flush_clears_the_created_list_so_a_later_promotion_is_reported(): void {
+		// Long-running processes (WP-CLI, batched REST) flush more than once.
+		// Creation suppression may not outlive the flush it belongs to.
+		Notifier::mark_created( 9 );
+		Notifier::add( $this->event( 'user_created', 9 ) );
+		Notifier::flush();
+
+		Notifier::add( $this->event( 'role_changed', 9 ) );
+		Notifier::flush();
+
+		$this->assertCount( 2, $this->sent );
+		$this->assertStringContainsString( 'Role changed', $this->sent[1]['message'] );
 	}
 
 	public function test_email_goes_to_every_configured_recipient(): void {

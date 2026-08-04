@@ -85,6 +85,65 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$this->assertContains( 'password_changed', $this->buffered_slugs() );
 	}
 
+	/**
+	 * Captures the digest wp_mail() would send. Registered late on purpose, so
+	 * core's own password/email change notices are not counted.
+	 *
+	 * @param array $sent Filled with one entry per email.
+	 */
+	private function capture_mail( array &$sent ): void {
+		add_filter( 'pre_wp_mail', function ( $short_circuit, $atts ) use ( &$sent ) {
+			$sent[] = $atts;
+			return true;
+		}, 10, 2 );
+	}
+
+	public function test_a_combined_update_describes_the_user_after_the_update(): void {
+		// wp_update_user() fires wp_set_password() before the row is written and
+		// profile_update() after it, so one password change is captured twice.
+		// The digest must describe the user as they are now, not as they were.
+		$user_id = self::factory()->user->create( [
+			'user_login' => 'combo',
+			'user_email' => 'old@example.com',
+			'role'       => 'subscriber',
+		] );
+		Notifier::reset();
+
+		wp_update_user( [
+			'ID'         => $user_id,
+			'user_pass'  => 'a-brand-new-password',
+			'user_email' => 'new@example.com',
+			'role'       => 'administrator',
+		] );
+
+		$sent = [];
+		$this->capture_mail( $sent );
+		Notifier::flush();
+
+		$this->assertCount( 1, $sent );
+		$this->assertStringContainsString(
+			"Password changed\nUser: combo (new@example.com)\nRole: Administrator",
+			$sent[0]['message']
+		);
+	}
+
+	public function test_two_role_changes_in_one_request_report_the_final_role(): void {
+		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+		Notifier::reset();
+
+		$user = new WP_User( $user_id );
+		$user->set_role( 'editor' );
+		$user->set_role( 'administrator' );
+
+		$sent = [];
+		$this->capture_mail( $sent );
+		Notifier::flush();
+
+		$this->assertCount( 1, $sent );
+		$this->assertStringContainsString( 'Previous role: Subscriber', $sent[0]['message'] );
+		$this->assertStringContainsString( 'New role: Administrator', $sent[0]['message'] );
+	}
+
 	public function test_a_profile_save_that_does_not_touch_the_password_is_not_a_password_change(): void {
 		$user_id = self::factory()->user->create( [ 'role' => 'editor' ] );
 		Notifier::reset();
