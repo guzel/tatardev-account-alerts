@@ -19,3 +19,6 @@ define( 'USER_WATCH_DIR', __DIR__ );
 require_once __DIR__ . '/includes/class-settings.php';
 require_once __DIR__ . '/includes/class-event.php';
 require_once __DIR__ . '/includes/class-matcher.php';
+require_once __DIR__ . '/includes/class-notifier.php';
+
+UserWatch\Notifier::register();
