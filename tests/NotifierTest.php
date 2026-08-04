@@ -339,6 +339,43 @@ class NotifierTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Role changed', $this->sent[1]['message'] );
 	}
 
+	public function test_a_withdrawn_event_is_not_reported(): void {
+		// An event buffered before it was known whether a later, authoritative
+		// one would supersede it. Withdrawing it must leave the buffer as if it
+		// had never been added.
+		$provisional = $this->event( 'role_changed', 5 );
+
+		Notifier::add( $provisional );
+		Notifier::withdraw( $provisional );
+		Notifier::flush();
+
+		$this->assertSame( [], $this->sent );
+	}
+
+	public function test_withdrawing_an_event_leaves_the_rest_of_the_buffer_in_order(): void {
+		// Withdrawal is by identity and may not take an equal-looking event
+		// with it, nor disturb the order of first appearance the digest keeps.
+		$first       = new Event( 'password_changed', 5, 'first', 'first@example.com', [ 'administrator' ], [ 'administrator' ] );
+		$provisional = new Event( 'role_changed', 6, 'second', 'second@example.com', [ 'subscriber' ], [ 'editor' ] );
+		$last        = new Event( 'role_changed', 6, 'second', 'second@example.com', [ 'subscriber' ], [ 'editor' ] );
+
+		Notifier::add( $first );
+		Notifier::add( $provisional );
+		Notifier::add( $last );
+		Notifier::withdraw( $provisional );
+
+		$this->assertSame( [ $first, $last ], Notifier::buffered() );
+	}
+
+	public function test_withdrawing_an_event_that_was_never_buffered_changes_nothing(): void {
+		// The buffer can be reset between the two, and a filtered-out event is
+		// never added at all.
+		Notifier::add( $this->event( 'user_deleted', 5 ) );
+		Notifier::withdraw( $this->event( 'role_changed', 5 ) );
+
+		$this->assertCount( 1, Notifier::buffered() );
+	}
+
 	public function test_email_goes_to_every_configured_recipient(): void {
 		update_option( Settings::OPTION, Settings::sanitize( [
 			'recipients' => 'one@example.com, two@example.com',

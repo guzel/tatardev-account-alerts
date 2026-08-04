@@ -20,6 +20,21 @@ class Hooks {
 	 */
 	private static array $cache_is_stale = [];
 
+	/**
+	 * The user whose role events are still open to being superseded by a
+	 * set_user_role, or 0 when there are none.
+	 */
+	private static int $supersedable_user = 0;
+
+	/**
+	 * Events already buffered for $supersedable_user by the add_user_role and
+	 * remove_user_role handlers, kept only so that a set_user_role arriving
+	 * next for the same user can take them back.
+	 *
+	 * @var Event[]
+	 */
+	private static array $supersedable = [];
+
 	public static function register(): void {
 		add_action( 'user_register', [ __CLASS__, 'on_user_register' ], 10, 1 );
 		add_action( 'set_user_role', [ __CLASS__, 'on_set_user_role' ], 10, 3 );
@@ -29,6 +44,12 @@ class Hooks {
 		add_action( 'profile_update', [ __CLASS__, 'on_profile_update' ], 10, 2 );
 		add_action( 'delete_user', [ __CLASS__, 'on_delete_user' ], 10, 3 );
 		add_action( 'wpmu_delete_user', [ __CLASS__, 'on_wpmu_delete_user' ], 10, 2 );
+
+		// Three arguments, not the four core passes: the fourth is $userdata,
+		// which carries the plaintext user_pass. Asking for it would put the
+		// plaintext into a plugin frame that has no #[\SensitiveParameter] to
+		// keep it out of a stack trace or an error log. Nothing here needs it,
+		// so it is never requested. This 3 is load-bearing.
 		add_filter( 'insert_user_meta', [ __CLASS__, 'note_stale_user_cache' ], 10, 3 );
 	}
 
@@ -110,6 +131,11 @@ class Hooks {
 	 *                     in wp-admin/users.php passes.
 	 */
 	public static function on_set_user_role( int $user_id, string $role, array $old_roles ): void {
+		// Before anything else, including the early return below: this event
+		// supersedes whatever WP_User::set_role() fired on its way here, and
+		// that is true whether or not the user can still be read.
+		self::supersede( $user_id );
+
 		$user = self::fresh_userdata( $user_id );
 		if ( ! $user ) {
 			return;
@@ -139,14 +165,13 @@ class Hooks {
 	 * That makes the current roles the new side of the change, and the current
 	 * roles without $role the old side.
 	 *
+	 * WP_User::set_role() fires this action too, where that reconstruction is
+	 * wrong; hold_supersedable() explains how the two are told apart.
+	 *
 	 * @param int    $user_id The user who was given the role.
 	 * @param string $role    The role added.
 	 */
 	public static function on_add_user_role( int $user_id, string $role ): void {
-		if ( self::is_inside_set_role() ) {
-			return;
-		}
-
 		$user = self::fresh_userdata( $user_id );
 		if ( ! $user ) {
 			return;
@@ -154,7 +179,7 @@ class Hooks {
 
 		$new_roles = array_values( (array) $user->roles );
 
-		self::consider( new Event(
+		self::hold_supersedable( $user_id, new Event(
 			'role_changed',
 			$user_id,
 			$user->user_login,
@@ -176,14 +201,13 @@ class Hooks {
 	 * the original order, so it is appended. A role set is unordered and the
 	 * notification names roles rather than positions, so nothing depends on it.
 	 *
+	 * WP_User::set_role() fires this action too, where that reconstruction is
+	 * wrong; hold_supersedable() explains how the two are told apart.
+	 *
 	 * @param int    $user_id The user the role was taken from.
 	 * @param string $role    The role removed.
 	 */
 	public static function on_remove_user_role( int $user_id, string $role ): void {
-		if ( self::is_inside_set_role() ) {
-			return;
-		}
-
 		$user = self::fresh_userdata( $user_id );
 		if ( ! $user ) {
 			return;
@@ -191,7 +215,7 @@ class Hooks {
 
 		$new_roles = array_values( (array) $user->roles );
 
-		self::consider( new Event(
+		self::hold_supersedable( $user_id, new Event(
 			'role_changed',
 			$user_id,
 			$user->user_login,
@@ -202,37 +226,62 @@ class Hooks {
 	}
 
 	/**
-	 * Whether the role action now firing came from WP_User::set_role().
+	 * Buffers a role grant or revocation, and remembers it in case the
+	 * set_user_role that supersedes it is still to come.
 	 *
 	 * set_role() does not only fire set_user_role. It fires remove_user_role
 	 * for every role it drops and add_user_role for the one it sets
-	 * (wp-includes/class-wp-user.php:645 and :650) *before* set_user_role at :663,
-	 * so one ordinary promotion reaches all three handlers.
+	 * (wp-includes/class-wp-user.php:645 and :650) *before* set_user_role at
+	 * :663, so one ordinary promotion reaches all three handlers.
 	 *
-	 * Those extra two must be ignored, and not merely because three events for
-	 * one change would be two too many. set_role() rewrites $this->roles at
-	 * :630 before it fires any of them, so a remove_user_role handler that
-	 * reconstructs the old set from the current roles would report a user
-	 * promoted to administrator as having already been an administrator
-	 * beforehand — a role change reported the wrong way round, which is worse
-	 * than one not reported at all. Only set_user_role carries the real old
-	 * set, and on_set_user_role() already handles it.
+	 * Those extra two must not be reported, and not merely because three
+	 * events for one change would be two too many. set_role() rewrites
+	 * $this->roles at :630 before it fires any of them, so a remove_user_role
+	 * handler that reconstructs the old set from the current roles reports a
+	 * user promoted to administrator as having already been an administrator
+	 * beforehand — a role change the wrong way round, which is worse than one
+	 * not reported at all. Only set_user_role carries the real old set.
 	 *
-	 * The call stack is the only thing that tells the cases apart: the actions
-	 * are identical and core passes nothing that says where they came from.
+	 * Nothing core passes says which call the action came from, so the events
+	 * are buffered and taken back rather than guessed at: set_user_role for
+	 * the same user, arriving next, withdraws them and reports the change
+	 * itself. What is never withdrawn is a standalone add_role() or
+	 * remove_role(), which fires no set_user_role at all and is reported as it
+	 * stands.
+	 *
+	 * That the actions belong together is core's own guarantee: set_role()
+	 * fires all three in one uninterrupted run for one user. Only the user ID
+	 * is compared, so nothing here depends on how deep the stack is, on what
+	 * a class is called, or on which of them a subclass overrides — the three
+	 * ways the call stack answered this question wrongly.
+	 *
+	 * One user's run at a time is all that is kept. A second user's role event
+	 * ends the first's, which bounds this to the roles of a single set_role()
+	 * call however many users a bulk promotion touches.
 	 */
-	private static function is_inside_set_role(): bool {
-		// do_action() -> WP_Hook::do_action() -> WP_Hook::apply_filters() ->
-		// the handler puts set_role() at the sixth frame counting this one.
-		// The rest are slack for anything that wraps the call.
-		foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, 10 ) as $frame ) {
-			if ( 'set_role' === ( $frame['function'] ?? '' )
-				&& is_a( $frame['class'] ?? '', \WP_User::class, true ) ) {
-				return true;
-			}
+	private static function hold_supersedable( int $user_id, Event $event ): void {
+		if ( ! self::consider( $event ) ) {
+			return;
 		}
 
-		return false;
+		if ( self::$supersedable_user !== $user_id ) {
+			self::$supersedable_user = $user_id;
+			self::$supersedable      = [];
+		}
+
+		self::$supersedable[] = $event;
+	}
+
+	/**
+	 * Takes back the role events set_role() fired on its way to set_user_role.
+	 */
+	private static function supersede( int $user_id ): void {
+		if ( self::$supersedable_user === $user_id && self::$supersedable ) {
+			Notifier::withdraw( ...self::$supersedable );
+		}
+
+		self::$supersedable_user = 0;
+		self::$supersedable      = [];
 	}
 
 	/**
@@ -244,10 +293,22 @@ class Hooks {
 	 * That is the same password being re-hashed, not a change, and reporting it
 	 * would raise a compromise-looking alert for every user of an upgraded site.
 	 *
-	 * The only reliable way to tell a re-hash from a change is to check the
-	 * plaintext against the previous hash: if it still verifies, nothing changed.
-	 * The plaintext is used for that single comparison and for nothing else — it
-	 * is never assigned to an Event, logged, stored, or emailed.
+	 * Telling a re-hash from a change needs the plaintext checked against the
+	 * previous hash: if it still verifies, nothing changed. The plaintext is
+	 * used for that single comparison and for nothing else — it is never
+	 * assigned to an Event, logged, stored, or emailed.
+	 *
+	 * That comparison is a full bcrypt verify, so it only runs where core
+	 * would have re-hashed at all: both login paths do so behind
+	 * wp_password_needs_rehash() on the stored hash (wp-includes/user.php:224
+	 * and :307), and a hash core is content with can never be the old side of
+	 * a re-hash. Reading the cheap precondition first also settles user
+	 * creation without any verify: wp_insert_user() builds its WP_User after
+	 * the insert (:2559) and passes it at :2563, so the "previous" hash there
+	 * is the one just written and needs no re-hashing. Every wp_insert_user()
+	 * used to pay 53-224 ms at a production cost factor for that answer, which
+	 * was then discarded — creation-time password events are dropped when the
+	 * buffer is prepared.
 	 *
 	 * @param string        $password      Plaintext. Compared once, then discarded.
 	 * @param int           $user_id       The user whose password was set.
@@ -261,9 +322,11 @@ class Hooks {
 		int $user_id,
 		$old_user_data = null
 	): void {
-		$is_rehash = is_object( $old_user_data )
-			&& ! empty( $old_user_data->user_pass )
-			&& wp_check_password( $password, $old_user_data->user_pass );
+		$old_hash = is_object( $old_user_data ) ? (string) $old_user_data->user_pass : '';
+
+		$is_rehash = '' !== $old_hash
+			&& wp_password_needs_rehash( $old_hash, $user_id )
+			&& self::still_verifies( $password, $old_hash, $user_id );
 
 		unset( $password );
 
@@ -277,6 +340,48 @@ class Hooks {
 		}
 
 		self::record_password_change( $user );
+	}
+
+	/**
+	 * Whether the plaintext still matches the previous hash, as WordPress
+	 * itself computes that and not as a plugin would like it answered.
+	 *
+	 * wp_check_password() ends in the `check_password` filter
+	 * (wp-includes/pluggable.php:2882), and SSO, LDAP and master-password
+	 * plugins routinely register add_filter( 'check_password', '__return_true' )
+	 * so that any password is accepted. Taking that answer at face value turns
+	 * a "yes" into "nothing changed" and silences a genuine reset — the Lost
+	 * Password flow, which is the classic account takeover path.
+	 *
+	 * So the filtered return value is discarded and core's own answer is read
+	 * instead, captured on the way into the filter chain before any other
+	 * callback has been given the chance to replace it. The callback is
+	 * registered for one argument only, so it never receives the plaintext.
+	 *
+	 * @param string $password Plaintext. Passed to wp_check_password() and to
+	 *                         nothing else.
+	 * @param string $hash     The hash to check it against.
+	 * @param int    $user_id  The user the hash belongs to.
+	 */
+	private static function still_verifies(
+		#[\SensitiveParameter]
+		string $password,
+		string $hash,
+		int $user_id
+	): bool {
+		$unfiltered = false;
+
+		$capture = static function ( $check ) use ( &$unfiltered ) {
+			$unfiltered = (bool) $check;
+
+			return $check;
+		};
+
+		add_filter( 'check_password', $capture, PHP_INT_MIN, 1 );
+		wp_check_password( $password, $hash, $user_id );
+		remove_filter( 'check_password', $capture, PHP_INT_MIN );
+
+		return $unfiltered;
 	}
 
 	/**
@@ -298,9 +403,22 @@ class Hooks {
 	 * is cleared, so its snapshot is the one that describes the user as they
 	 * now are, and Notifier::collapse() keeps it and drops the earlier one.
 	 *
+	 * It is also where the staleness note for this user is discharged. This
+	 * action is the last statement of the update branch of wp_insert_user()
+	 * (wp-includes/user.php:2659), so it fires once for every call that took
+	 * the note in the first place, whether or not a role changed on the way —
+	 * and it fires after clean_user_cache() at :2646, by which point the
+	 * cached copy is accurate again and the note is worthless. Left in place
+	 * it would never be cleared for the updates that change no role, which is
+	 * most of them: a bulk import touching 200,000 users would accumulate
+	 * 200,000 of them for the life of the process, and the one charged later
+	 * to an unrelated role change on that user would cost a needless query.
+	 *
 	 * @param \WP_User $old_user_data User data prior to the update.
 	 */
 	public static function on_profile_update( int $user_id, $old_user_data ): void {
+		unset( self::$cache_is_stale[ $user_id ] );
+
 		$user = get_userdata( $user_id );
 		if ( ! $user || ! is_object( $old_user_data ) ) {
 			return;
@@ -389,9 +507,16 @@ class Hooks {
 		) );
 	}
 
-	private static function consider( Event $event ): void {
-		if ( Matcher::matches( $event, Settings::event_config( $event->slug ) ) ) {
-			Notifier::add( $event );
+	/**
+	 * @return bool Whether the event passed the filter and was buffered.
+	 */
+	private static function consider( Event $event ): bool {
+		if ( ! Matcher::matches( $event, Settings::event_config( $event->slug ) ) ) {
+			return false;
 		}
+
+		Notifier::add( $event );
+
+		return true;
 	}
 }

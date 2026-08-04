@@ -1,4 +1,5 @@
 <?php
+use UserWatch\Hooks;
 use UserWatch\Notifier;
 use UserWatch\Settings;
 
@@ -178,6 +179,77 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$this->assertSame( [ 'administrator' ], $events[0]->new_roles );
 	}
 
+	/**
+	 * Calls $fn from $depth extra stack frames down.
+	 *
+	 * @param mixed ...$args Arguments for $fn.
+	 * @return mixed Whatever $fn returns.
+	 */
+	private function from_nested_frames( int $depth, callable $fn, ...$args ) {
+		if ( $depth > 0 ) {
+			return $this->from_nested_frames( $depth - 1, $fn, ...$args );
+		}
+
+		return $fn( ...$args );
+	}
+
+	/**
+	 * Re-registers the add_user_role and remove_user_role handlers behind a
+	 * chain of wrapper frames, as every plugin that dispatches hook callbacks
+	 * through its own indirection produces: hook instrumentation, a
+	 * membership plugin's event bus, a container-resolved listener.
+	 */
+	private function dispatch_role_hooks_indirectly( int $depth ): void {
+		remove_action( 'add_user_role', [ Hooks::class, 'on_add_user_role' ], 10 );
+		remove_action( 'remove_user_role', [ Hooks::class, 'on_remove_user_role' ], 10 );
+
+		add_action( 'add_user_role', function ( $user_id, $role ) use ( $depth ) {
+			$this->from_nested_frames( $depth, [ Hooks::class, 'on_add_user_role' ], $user_id, $role );
+		}, 10, 2 );
+
+		add_action( 'remove_user_role', function ( $user_id, $role ) use ( $depth ) {
+			$this->from_nested_frames( $depth, [ Hooks::class, 'on_remove_user_role' ], $user_id, $role );
+		}, 10, 2 );
+	}
+
+	public function test_a_promotion_dispatched_through_extra_frames_is_not_reported_backwards(): void {
+		// set_role() rewrites the role list before it fires remove_user_role
+		// and add_user_role, so a handler that reconstructs the old set from
+		// the current roles reports a promotion to administrator as a user who
+		// was already an administrator. Whether those two are recognised as
+		// belonging to set_role() may not depend on how far away it is: five
+		// frames of plugin indirection is an ordinary amount.
+		$this->dispatch_role_hooks_indirectly( 5 );
+
+		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+		Notifier::reset();
+
+		( new WP_User( $user_id ) )->set_role( 'administrator' );
+
+		$events = Notifier::buffered();
+		$this->assertCount( 1, $events, 'one promotion is one event however the hook was dispatched' );
+		$this->assertSame( 'role_changed', $events[0]->slug );
+		$this->assertSame( [ 'subscriber' ], $events[0]->old_roles );
+		$this->assertSame( [ 'administrator' ], $events[0]->new_roles );
+	}
+
+	public function test_a_subclass_with_its_own_set_role_still_reports_the_escalation(): void {
+		// A WP_User subclass with a set_role() of its own — a membership or
+		// multi-role plugin's user object — is not WP_User::set_role() and
+		// must not be treated as it. Here it grants a role rather than
+		// replacing one, and that escalation is the whole of the news.
+		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+		Notifier::reset();
+
+		( new UserWatch_Subclassed_User( $user_id ) )->set_role( 'administrator' );
+
+		$events = Notifier::buffered();
+		$this->assertCount( 1, $events, 'an escalation through a subclass may not be silent' );
+		$this->assertSame( 'role_changed', $events[0]->slug );
+		$this->assertSame( [ 'subscriber' ], $events[0]->old_roles );
+		$this->assertSame( [ 'subscriber', 'administrator' ], $events[0]->new_roles );
+	}
+
 	public function test_changing_a_password_through_wp_update_user_is_captured(): void {
 		$user_id = self::factory()->user->create( [ 'role' => 'editor' ] );
 		Notifier::reset();
@@ -344,6 +416,33 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$this->assertSame( 'fresh@example.com', $role_events[0]->user_email );
 	}
 
+	/**
+	 * The user IDs Hooks is still holding as having a stale cached copy.
+	 *
+	 * Read through reflection on purpose: the map is an implementation detail
+	 * with no output of its own, and its unbounded growth is invisible from
+	 * outside until the process runs out of memory.
+	 *
+	 * @return array<int,true>
+	 */
+	private function stale_cache_flags(): array {
+		return (array) ( new ReflectionProperty( Hooks::class, 'cache_is_stale' ) )->getValue();
+	}
+
+	public function test_updates_that_change_no_role_leave_nothing_behind(): void {
+		// Only the role handlers ever consumed a flag, so every wp_update_user()
+		// that changed no role left one for the life of the process. A WP-CLI or
+		// REST import touching 200,000 users accumulates 200,000 of them — in
+		// exactly the long-running scenario the map exists for.
+		$user_ids = self::factory()->user->create_many( 25, [ 'role' => 'subscriber' ] );
+
+		foreach ( $user_ids as $i => $user_id ) {
+			wp_update_user( [ 'ID' => $user_id, 'display_name' => 'Renamed ' . $i ] );
+		}
+
+		$this->assertSame( [], $this->stale_cache_flags() );
+	}
+
 	public function test_removing_every_role_captures_an_empty_role_set(): void {
 		// The "- No role for this site -" bulk action in wp-admin/users.php
 		// calls set_role( '' ). An array holding one empty string is not an
@@ -437,6 +536,71 @@ class EventCaptureTest extends WP_UnitTestCase {
 		// The guard above must not swallow real changes for the same users.
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		$this->downgrade_password_hash( $user_id, 'the-old-password' );
+		Notifier::reset();
+
+		reset_password( new WP_User( $user_id ), 'a-genuinely-different-password' );
+
+		$this->assertContains( 'password_changed', $this->buffered_slugs() );
+	}
+
+	/**
+	 * Counts every wp_check_password() call, which is where the cost of the
+	 * re-hash guard is. The filter is the last statement of that function, so
+	 * it fires exactly once per call.
+	 *
+	 * @param int $calls Incremented once per password verification.
+	 */
+	private function count_password_checks( int &$calls ): void {
+		add_filter( 'check_password', function ( $check ) use ( &$calls ) {
+			++$calls;
+			return $check;
+		}, 10, 1 );
+	}
+
+	public function test_creating_a_user_does_not_pay_for_a_password_verification(): void {
+		// wp_insert_user() builds its WP_User *after* the insert
+		// (wp-includes/user.php:2559) and passes it to wp_set_password at
+		// :2563, so the "old" hash is already the new one and the plaintext
+		// always verifies. A bcrypt verify at a production cost factor is
+		// 53-224 ms, and the answer is discarded: creation-time password
+		// events are dropped when the buffer is prepared regardless.
+		$calls = 0;
+		$this->count_password_checks( $calls );
+
+		wp_insert_user( [
+			'user_login' => 'nocheck',
+			'user_pass'  => 'initial-pass',
+			'user_email' => 'nocheck@example.com',
+			'role'       => 'subscriber',
+		] );
+
+		$this->assertSame( 0, $calls, 'creating a user must not cost a password verification' );
+	}
+
+	public function test_a_password_change_on_a_current_hash_does_not_pay_for_a_verification(): void {
+		// Core only ever re-hashes a password whose stored hash
+		// wp_password_needs_rehash() rejects. A current hash cannot be one, so
+		// there is nothing for the verification to decide.
+		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		Notifier::reset();
+
+		$calls = 0;
+		$this->count_password_checks( $calls );
+
+		reset_password( new WP_User( $user_id ), 'a-genuinely-different-password' );
+
+		$this->assertSame( 0, $calls, 'a current hash cannot be a re-hash and needs no verification' );
+		$this->assertContains( 'password_changed', $this->buffered_slugs() );
+	}
+
+	public function test_a_reset_is_reported_even_when_a_plugin_passes_every_password_check(): void {
+		// SSO, LDAP and master-password plugins commonly register
+		// add_filter( 'check_password', '__return_true' ). Trusting that
+		// filtered answer makes the Lost Password flow — the classic account
+		// takeover path — report nothing at all.
+		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		$this->downgrade_password_hash( $user_id, 'the-old-password' );
+		add_filter( 'check_password', '__return_true' );
 		Notifier::reset();
 
 		reset_password( new WP_User( $user_id ), 'a-genuinely-different-password' );
@@ -613,5 +777,19 @@ class EventCaptureTest extends WP_UnitTestCase {
 		self::factory()->user->create( [ 'role' => 'subscriber' ] );
 
 		$this->assertSame( [], $this->buffered_slugs() );
+	}
+}
+
+/**
+ * A WP_User subclass carrying a set_role() of its own, as membership and
+ * multi-role plugins ship. It grants a role rather than replacing one, so
+ * nothing about it may be mistaken for WP_User::set_role().
+ */
+class UserWatch_Subclassed_User extends WP_User {
+	/**
+	 * @param string $role Role name.
+	 */
+	public function set_role( $role ) {
+		$this->add_role( $role );
 	}
 }

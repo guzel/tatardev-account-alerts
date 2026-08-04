@@ -25,6 +25,33 @@ class Notifier {
 	}
 
 	/**
+	 * Takes back events a later, authoritative event has superseded.
+	 *
+	 * Some of what core reports has to be buffered before it is known whether
+	 * a better description of the same change is still coming: the role
+	 * actions WP_User::set_role() fires on its way are indistinguishable from
+	 * standalone ones until set_user_role arrives with the real previous
+	 * roles. Buffering them and taking them back keeps the buffer in the order
+	 * things happened, which deferring them would not.
+	 *
+	 * Matching is by identity, so an event that merely looks the same as a
+	 * withdrawn one — the same user promoted the same way twice in a request —
+	 * stays. Events that were never buffered, because a filter rejected them
+	 * or because the buffer has since been reset, are silently ignored.
+	 */
+	public static function withdraw( Event ...$events ): void {
+		foreach ( $events as $event ) {
+			$index = array_search( $event, self::$buffer, true );
+
+			if ( false !== $index ) {
+				unset( self::$buffer[ $index ] );
+			}
+		}
+
+		self::$buffer = array_values( self::$buffer );
+	}
+
+	/**
 	 * Record that a user was created this request, regardless of whether the
 	 * user_created event matched the filter. Role and password events for that
 	 * user are part of creating it, not separate changes.
