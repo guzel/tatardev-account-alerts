@@ -837,6 +837,66 @@ class EventCaptureTest extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_a_second_user_touched_mid_burst_does_not_steal_the_first_run(): void {
+		// A callback on add_user_role may change another account's roles. When
+		// the run being held was kept in a single slot, that second user took
+		// it over, so set_role()'s own add and remove were never withdrawn and
+		// the digest reported the promotion backwards: previously
+		// "Administrator, Subscriber", as though the account had held the role
+		// it was in the middle of being granted.
+		$promoted   = self::factory()->user->create( [ 'user_login' => 'promoted', 'role' => 'subscriber' ] );
+		$bystander  = self::factory()->user->create( [ 'user_login' => 'bystander', 'role' => 'subscriber' ] );
+		$interfered = false;
+
+		add_action( 'add_user_role', function ( $user_id ) use ( &$interfered, $promoted, $bystander ) {
+			if ( $user_id === $promoted && ! $interfered ) {
+				$interfered = true;
+				( new WP_User( $bystander ) )->add_role( 'editor' );
+			}
+		}, 10, 1 );
+
+		Notifier::reset();
+		( new WP_User( $promoted ) )->set_role( 'administrator' );
+
+		$this->assertTrue( $interfered, 'precondition: the interfering callback must have run' );
+
+		$for_promoted = array_values( array_filter(
+			Notifier::buffered(),
+			fn( $e ) => $e->user_id === $promoted && 'role_changed' === $e->slug
+		) );
+
+		$this->assertCount( 1, $for_promoted, 'set_role() must still report exactly one change' );
+		$this->assertSame( [ 'subscriber' ], $for_promoted[0]->old_roles, 'the old side must not be reported backwards' );
+		$this->assertSame( [ 'administrator' ], $for_promoted[0]->new_roles );
+	}
+
+	public function test_a_password_check_leaves_no_filter_behind_when_a_callback_throws(): void {
+		// still_verifies() registers a capture on check_password. Any other
+		// callback on that filter may throw, and the capture must not outlive
+		// the call when one does.
+		global $wp_filter;
+
+		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		$this->downgrade_password_hash( $user_id, 'the-old-password' );
+		Notifier::reset();
+
+		add_filter( 'check_password', function () {
+			throw new RuntimeException( 'a third-party callback exploded' );
+		}, 5 );
+
+		try {
+			reset_password( new WP_User( $user_id ), 'a-genuinely-different-password' );
+		} catch ( RuntimeException $e ) {
+			unset( $e );
+		}
+
+		$left = isset( $wp_filter['check_password']->callbacks[ PHP_INT_MIN ] )
+			? count( $wp_filter['check_password']->callbacks[ PHP_INT_MIN ] )
+			: 0;
+
+		$this->assertSame( 0, $left, 'the capture filter must be removed even when the chain throws' );
+	}
+
 	public function test_a_grant_no_longer_open_to_being_superseded_survives_a_later_change(): void {
 		// A set_user_role for a different user ends the run that was being held,
 		// and has to say so rather than merely decline to act on it. Left open,
@@ -879,11 +939,16 @@ class EventCaptureTest extends WP_UnitTestCase {
 		( new WP_User( $unwatched ) )->add_role( 'editor' );
 		$this->assertCount( 1, Notifier::buffered(), 'precondition: an editor grant must not be watched' );
 
-		do_action( 'set_user_role', $watched, 'editor', [ 'subscriber', 'administrator' ] );
+		// The set_user_role that closes a run names the role the run granted —
+		// administrator here, because that is what was granted above. Naming a
+		// different role would make this a standalone grant followed by an
+		// unrelated change, which is the case the test below covers and which
+		// must keep both events.
+		do_action( 'set_user_role', $watched, 'administrator', [ 'subscriber' ] );
 
 		$events = Notifier::buffered();
 		$this->assertCount( 1, $events, 'the grant set_role() fired on its way here must have been taken back' );
-		$this->assertSame( [ 'subscriber', 'administrator' ], $events[0]->old_roles );
+		$this->assertSame( [ 'subscriber' ], $events[0]->old_roles );
 	}
 
 	public function test_a_held_role_event_is_taken_back_even_when_the_user_is_already_gone(): void {

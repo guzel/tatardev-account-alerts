@@ -21,17 +21,12 @@ class Hooks {
 	private static array $cache_is_stale = [];
 
 	/**
-	 * The user whose role events are still open to being superseded by a
-	 * set_user_role, or 0 when there are none.
-	 */
-	private static int $supersedable_user = 0;
-
-	/**
-	 * Events already buffered for $supersedable_user by the add_user_role and
-	 * remove_user_role handlers, kept only so that a set_user_role arriving
-	 * next for the same user can take them back.
+	 * Role events already buffered by the add_user_role and remove_user_role
+	 * handlers, keyed by user, kept only so that a set_user_role arriving next
+	 * for that same user can take them back. Each entry records the role the
+	 * run granted alongside the events themselves.
 	 *
-	 * @var Event[]
+	 * @var array<int,array{granted:string,events:Event[]}>
 	 */
 	private static array $supersedable = [];
 
@@ -134,7 +129,7 @@ class Hooks {
 		// Before anything else, including the early return below: this event
 		// supersedes whatever WP_User::set_role() fired on its way here, and
 		// that is true whether or not the user can still be read.
-		self::supersede( $user_id );
+		self::supersede( $user_id, $role );
 
 		$user = self::fresh_userdata( $user_id );
 		if ( ! $user ) {
@@ -186,7 +181,7 @@ class Hooks {
 			$user->user_email,
 			array_values( array_diff( $new_roles, [ $role ] ) ),
 			$new_roles
-		) );
+		), $role );
 	}
 
 	/**
@@ -255,33 +250,64 @@ class Hooks {
 	 * a class is called, or on which of them a subclass overrides — the three
 	 * ways the call stack answered this question wrongly.
 	 *
-	 * One user's run at a time is all that is kept. A second user's role event
-	 * ends the first's, which bounds this to the roles of a single set_role()
-	 * call however many users a bulk promotion touches.
+	 * Held per user rather than one run at a time. A callback on add_user_role
+	 * or remove_user_role is free to change a second user's roles, and a single
+	 * slot would hand that user the run belonging to the first — leaving the
+	 * first's events unwithdrawn and reporting the promotion the wrong way
+	 * round, which is the failure this mechanism exists to prevent.
+	 *
+	 * Keeping one entry per user does not repeat the unbounded map this class
+	 * used to carry. Every event held here is one Notifier has already
+	 * buffered, so this cannot outgrow the buffer that outlives it; the map it
+	 * replaced grew on updates that produced no event at all.
+	 *
+	 * @param string $granted The role this event granted, if it granted one.
 	 */
-	private static function hold_supersedable( int $user_id, Event $event ): void {
-		if ( ! self::consider( $event ) ) {
-			return;
+	private static function hold_supersedable( int $user_id, Event $event, string $granted = '' ): void {
+		if ( ! isset( self::$supersedable[ $user_id ] ) ) {
+			self::$supersedable[ $user_id ] = [ 'granted' => '', 'events' => [] ];
 		}
 
-		if ( self::$supersedable_user !== $user_id ) {
-			self::$supersedable_user = $user_id;
-			self::$supersedable      = [];
+		// Recorded even when the event itself is filtered out. Which role the
+		// run granted is how the set_user_role that follows is recognised, and
+		// a watch that does not cover the new role must not cost the run the
+		// only thing that identifies it.
+		if ( '' !== $granted ) {
+			self::$supersedable[ $user_id ]['granted'] = $granted;
 		}
 
-		self::$supersedable[] = $event;
+		if ( self::consider( $event ) ) {
+			self::$supersedable[ $user_id ]['events'][] = $event;
+		}
 	}
 
 	/**
 	 * Takes back the role events set_role() fired on its way to set_user_role.
+	 *
+	 * Only this user's run is discharged. Another user's, opened from inside a
+	 * callback partway through this one, is still owed its own set_user_role.
+	 *
+	 * Belonging together is decided on what the events say, not on when they
+	 * arrived. set_role() ends by granting the role it was called with, so a
+	 * run that granted that same role is the one this event is reporting, and
+	 * the two are the same change seen twice. A run that granted something else
+	 * is a standalone add_role() that merely concerns the same user, and
+	 * withdrawing it would lose an escalation nothing else reports — a later,
+	 * unrelated demotion would swallow the grant that came before it. Either
+	 * way the run is closed: what one set_user_role did not supersede, the ones
+	 * after it should not be able to either.
 	 */
-	private static function supersede( int $user_id ): void {
-		if ( self::$supersedable_user === $user_id && self::$supersedable ) {
-			Notifier::withdraw( ...self::$supersedable );
+	private static function supersede( int $user_id, string $role ): void {
+		$held = self::$supersedable[ $user_id ] ?? null;
+		unset( self::$supersedable[ $user_id ] );
+
+		if ( null === $held || $held['granted'] !== $role ) {
+			return;
 		}
 
-		self::$supersedable_user = 0;
-		self::$supersedable      = [];
+		if ( $held['events'] ) {
+			Notifier::withdraw( ...$held['events'] );
+		}
 	}
 
 	/**
@@ -377,9 +403,15 @@ class Hooks {
 			return $check;
 		};
 
+		// Removed in a finally: another callback on this filter is entitled to
+		// throw, and leaving the capture registered would outlive the call.
 		add_filter( 'check_password', $capture, PHP_INT_MIN, 1 );
-		wp_check_password( $password, $hash, $user_id );
-		remove_filter( 'check_password', $capture, PHP_INT_MIN );
+
+		try {
+			wp_check_password( $password, $hash, $user_id );
+		} finally {
+			remove_filter( 'check_password', $capture, PHP_INT_MIN );
+		}
 
 		return $unfiltered;
 	}
