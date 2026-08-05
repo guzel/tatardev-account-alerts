@@ -138,6 +138,60 @@ class AdminPageTest extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_render_offers_a_checkbox_for_each_of_wordpress_own_emails(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+
+		ob_start();
+		Admin_Page::render();
+		$html = ob_get_clean();
+
+		foreach ( array_keys( Settings::core_emails() ) as $slug ) {
+			$this->assertStringContainsString( "suppress[$slug]", $html );
+		}
+	}
+
+	public function test_render_warns_that_stopping_the_users_copy_withholds_their_password_link(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+
+		ob_start();
+		Admin_Page::render();
+		$html = ob_get_clean();
+
+		$this->assertStringContainsString( 'password', $html );
+		$this->assertStringContainsString( 'unable to sign in', $html );
+	}
+
+	public function test_render_ticks_a_suppression_that_is_switched_on(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		Admin_Page::persist( [
+			'recipients' => 'a@example.com',
+			'events'     => [],
+			'suppress'   => [ 'admin_registration' => '1' ],
+		] );
+
+		ob_start();
+		Admin_Page::render();
+		$html = ob_get_clean();
+
+		$admin_box = substr( $html, strpos( $html, 'suppress[admin_registration]' ) - 60, 200 );
+		$user_box  = substr( $html, strpos( $html, 'suppress[user_registration]' ) - 60, 200 );
+
+		$this->assertStringContainsString( 'checked', $admin_box, 'the one that was saved must come back ticked' );
+		$this->assertStringNotContainsString( 'checked', $user_box, 'the one that was not must not' );
+	}
+
+	public function test_save_round_trips_the_suppression_choices(): void {
+		Admin_Page::persist( [
+			'recipients' => 'a@example.com',
+			'events'     => [],
+			'suppress'   => [ 'user_registration' => '1' ],
+		] );
+
+		$saved = get_option( Settings::OPTION );
+		$this->assertFalse( $saved['suppress']['admin_registration'], 'an unticked box posts nothing and stores false' );
+		$this->assertTrue( $saved['suppress']['user_registration'] );
+	}
+
 	public function test_render_requires_the_capability(): void {
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'subscriber' ] ) );
 

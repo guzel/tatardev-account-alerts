@@ -53,6 +53,9 @@ class Admin_Page {
 			'events'     => isset( $post['events'] ) && is_array( $post['events'] )
 				? wp_unslash( $post['events'] )
 				: [],
+			'suppress'   => isset( $post['suppress'] ) && is_array( $post['suppress'] )
+				? wp_unslash( $post['suppress'] )
+				: [],
 		];
 
 		update_option( Settings::OPTION, Settings::sanitize( $raw ) );
@@ -74,7 +77,8 @@ class Admin_Page {
 			return;
 		}
 
-		$labels = Settings::events();
+		$labels = Settings::events() + Settings::core_emails()
+			+ [ 'suppress' => __( 'WordPress’s own emails', 'user-watch' ) ];
 		$names  = [];
 
 		foreach ( $rejected as $key ) {
@@ -161,6 +165,39 @@ class Admin_Page {
 
 			echo '</div>';
 		}
+
+		echo '<h2>' . esc_html__( 'WordPress’s own emails', 'user-watch' ) . '</h2>';
+		echo '<p class="description">'
+			. esc_html__( 'Registering an account makes WordPress send messages of its own, separately from the notifications above.', 'user-watch' )
+			. '</p>';
+
+		$warnings = [
+			'user_registration' => __( 'This message carries the link the account sets its password with. Stopping it leaves a new user unable to sign in unless something else gives them one.', 'user-watch' ),
+		];
+
+		echo '<div style="margin:1.5em 0;padding:1em;border:1px solid #ccd0d4;background:#fff;">';
+
+		foreach ( Settings::core_emails() as $slug => $label ) {
+			printf(
+				'<p><label><input type="checkbox" name="suppress[%1$s]" value="1" %2$s /> %3$s</label>',
+				esc_attr( $slug ),
+				checked( ! empty( $settings['suppress'][ $slug ] ), true, false ),
+				sprintf(
+					/* translators: %s: description of one of WordPress's own emails. */
+					esc_html__( 'Do not send: %s', 'user-watch' ),
+					esc_html( $label )
+				)
+			);
+
+			if ( isset( $warnings[ $slug ] ) ) {
+				echo '<br /><span class="description" style="color:#b32d2e;">'
+					. esc_html( $warnings[ $slug ] ) . '</span>';
+			}
+
+			echo '</p>';
+		}
+
+		echo '</div>';
 
 		submit_button( __( 'Save settings', 'user-watch' ) );
 		echo '</form>';

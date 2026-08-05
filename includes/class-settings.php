@@ -20,6 +20,19 @@ class Settings {
 		];
 	}
 
+	/**
+	 * The emails WordPress sends on registration that this plugin can hold back.
+	 *
+	 * Slug => label. Not events: these are core's own messages, and the setting
+	 * against each says only whether to stop it being sent.
+	 */
+	public static function core_emails(): array {
+		return [
+			'admin_registration' => __( 'New user registration notice, sent to the site administrator', 'user-watch' ),
+			'user_registration'  => __( 'Account details, sent to the new user', 'user-watch' ),
+		];
+	}
+
 	public static function defaults(): array {
 		$events = [];
 		foreach ( array_keys( self::events() ) as $slug ) {
@@ -33,6 +46,9 @@ class Settings {
 		return [
 			'recipients' => self::string_list( get_option( 'admin_email' ) ),
 			'events'     => $events,
+			// Off: installing a plugin that watches user accounts is not a
+			// reason to start changing which mail WordPress itself sends.
+			'suppress'   => array_fill_keys( array_keys( self::core_emails() ), false ),
 		];
 	}
 
@@ -236,6 +252,33 @@ class Settings {
 			}
 		}
 
+		// Each of these decides whether an email WordPress would otherwise send
+		// is held back, so anything that is not plainly true or false is not a
+		// thing to guess at: it falls back to sending, and says that it did.
+		$settings['suppress'] = [];
+		$stored_suppress      = isset( $stored['suppress'] ) && is_array( $stored['suppress'] )
+			? $stored['suppress']
+			: [];
+
+		foreach ( $defaults['suppress'] as $slug => $default_suppress ) {
+			if ( ! array_key_exists( $slug, $stored_suppress ) ) {
+				$settings['suppress'][ $slug ] = $default_suppress;
+				continue;
+			}
+
+			if ( is_bool( $stored_suppress[ $slug ] ) ) {
+				$settings['suppress'][ $slug ] = $stored_suppress[ $slug ];
+				continue;
+			}
+
+			$settings['suppress'][ $slug ] = $default_suppress;
+			$rejected[]                    = $slug;
+		}
+
+		if ( array_key_exists( 'suppress', $stored ) && ! is_array( $stored['suppress'] ) ) {
+			$rejected[] = 'suppress';
+		}
+
 		return [ 'settings' => $settings, 'rejected' => $rejected ];
 	}
 
@@ -287,6 +330,15 @@ class Settings {
 		}
 
 		return [ [ 'enabled' => $enabled, 'roles' => $roles, 'caps' => $caps ], $sound ];
+	}
+
+	/**
+	 * Whether one of WordPress's own registration emails is to be held back.
+	 *
+	 * @param string $slug A key of core_emails().
+	 */
+	public static function suppresses( string $slug ): bool {
+		return ! empty( self::get()['suppress'][ $slug ] );
 	}
 
 	public static function event_config( string $slug ): array {
@@ -364,6 +416,17 @@ class Settings {
 			];
 		}
 
-		return [ 'recipients' => $recipients, 'events' => $events ];
+		// An unticked checkbox posts nothing at all, so absence is the answer
+		// rather than a gap: what is not there is not suppressed.
+		$submitted_suppress = isset( $raw['suppress'] ) && is_array( $raw['suppress'] )
+			? $raw['suppress']
+			: [];
+
+		$suppress = [];
+		foreach ( array_keys( self::core_emails() ) as $slug ) {
+			$suppress[ $slug ] = ! empty( $submitted_suppress[ $slug ] );
+		}
+
+		return [ 'recipients' => $recipients, 'events' => $events, 'suppress' => $suppress ];
 	}
 }

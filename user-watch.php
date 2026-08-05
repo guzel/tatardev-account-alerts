@@ -23,8 +23,10 @@ require_once __DIR__ . '/includes/class-notifier.php';
 
 UserWatch\Notifier::register();
 
+require_once __DIR__ . '/includes/class-core-mail.php';
 require_once __DIR__ . '/includes/class-hooks.php';
 
+UserWatch\Core_Mail::register();
 UserWatch\Hooks::register();
 
 require_once __DIR__ . '/includes/class-admin-page.php';
