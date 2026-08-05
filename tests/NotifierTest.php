@@ -1,5 +1,6 @@
 <?php
 use UserWatch\Event;
+use UserWatch\Hooks;
 use UserWatch\Notifier;
 use UserWatch\Settings;
 
@@ -10,6 +11,7 @@ class NotifierTest extends WP_UnitTestCase {
 	public function set_up(): void {
 		parent::set_up();
 		Notifier::reset();
+		Hooks::reset();
 		$this->sent = [];
 
 		add_filter( 'pre_wp_mail', function ( $short_circuit, $atts ) {
@@ -20,6 +22,7 @@ class NotifierTest extends WP_UnitTestCase {
 
 	public function tear_down(): void {
 		Notifier::reset();
+		Hooks::reset();
 		delete_option( Settings::OPTION );
 		parent::tear_down();
 	}
@@ -419,62 +422,9 @@ class NotifierTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Role changed', $this->sent[1]['message'] );
 	}
 
-	public function test_a_withdrawn_event_is_not_reported(): void {
-		// An event buffered before it was known whether a later, authoritative
-		// one would supersede it. Withdrawing it must leave the buffer as if it
-		// had never been added.
-		$provisional = $this->event( 'role_changed', 5 );
 
-		Notifier::add( $provisional );
-		Notifier::withdraw( $provisional );
-		Notifier::flush();
 
-		$this->assertSame( [], $this->sent );
-	}
 
-	public function test_withdrawing_an_event_leaves_the_rest_of_the_buffer_in_order(): void {
-		// Withdrawal is by identity and may not take an equal-looking event
-		// with it, nor disturb the order of first appearance the digest keeps.
-		$first       = new Event( 'password_changed', 5, 'first', 'first@example.com', [ 'administrator' ], [ 'administrator' ] );
-		$provisional = new Event( 'role_changed', 6, 'second', 'second@example.com', [ 'subscriber' ], [ 'editor' ] );
-		$last        = new Event( 'role_changed', 6, 'second', 'second@example.com', [ 'subscriber' ], [ 'editor' ] );
-
-		Notifier::add( $first );
-		Notifier::add( $provisional );
-		Notifier::add( $last );
-		Notifier::withdraw( $provisional );
-
-		$this->assertSame( [ $first, $last ], Notifier::buffered() );
-	}
-
-	public function test_withdrawing_takes_back_one_event_and_not_its_twin(): void {
-		// The same user promoted the same way twice in one request buffers two
-		// events equal in every field, right down to the second they were
-		// stamped with. Superseding the later one may not take the earlier one
-		// with it: a promotion that really happened would vanish from the digest
-		// because a second, identical-looking one was withdrawn afterwards.
-		// The timestamp is pinned so the two are genuinely equal by value and
-		// only identity can tell them apart.
-		$earlier = new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'subscriber' ], [ 'administrator' ], 0, '2026-01-01 00:00:00', '', '' );
-		$later   = new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'subscriber' ], [ 'administrator' ], 0, '2026-01-01 00:00:00', '', '' );
-
-		$this->assertEquals( $earlier, $later, 'precondition: the two events must be indistinguishable by value' );
-
-		Notifier::add( $earlier );
-		Notifier::add( $later );
-		Notifier::withdraw( $later );
-
-		$this->assertSame( [ $earlier ], Notifier::buffered() );
-	}
-
-	public function test_withdrawing_an_event_that_was_never_buffered_changes_nothing(): void {
-		// The buffer can be reset between the two, and a filtered-out event is
-		// never added at all.
-		Notifier::add( $this->event( 'user_deleted', 5 ) );
-		Notifier::withdraw( $this->event( 'role_changed', 5 ) );
-
-		$this->assertCount( 1, Notifier::buffered() );
-	}
 
 	public function test_email_goes_to_every_configured_recipient(): void {
 		update_option( Settings::OPTION, Settings::sanitize( [
@@ -518,6 +468,7 @@ class NotifierTest extends WP_UnitTestCase {
 
 		// Drop whatever the real hooks buffered; this test is about the flush.
 		Notifier::reset();
+		Hooks::reset();
 		Notifier::add( $event );
 		Notifier::flush();
 

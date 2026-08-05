@@ -7,6 +7,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 	public function set_up(): void {
 		parent::set_up();
 		Notifier::reset();
+		Hooks::reset();
 
 		// Watch every user on every event so these tests exercise capture,
 		// not filtering. Filtering has its own tests in MatcherTest.
@@ -23,6 +24,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 
 	public function tear_down(): void {
 		Notifier::reset();
+		Hooks::reset();
 		delete_option( Settings::OPTION );
 		parent::tear_down();
 	}
@@ -30,6 +32,15 @@ class EventCaptureTest extends WP_UnitTestCase {
 	/** @return string[] */
 	private function buffered_slugs(): array {
 		return array_map( fn( $e ) => $e->slug, Notifier::buffered() );
+	}
+
+	/**
+	 * The slugs the plugin would report, rather than the ones it merely heard.
+	 *
+	 * @return string[]
+	 */
+	private function reported_slugs(): array {
+		return array_map( fn( $e ) => $e->slug, Notifier::prepared() );
 	}
 
 	public function test_creating_a_user_buffers_a_creation_event(): void {
@@ -85,30 +96,33 @@ class EventCaptureTest extends WP_UnitTestCase {
 			],
 		] ) );
 		Notifier::reset();
+		Hooks::reset();
 
 		// A subscriber signing up matches user_created's filter. The
 		// set_user_role that wp_insert_user() fires on the way does not match
 		// role_changed's, which watches administrators only.
 		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 
-		$this->assertSame( [ 'user_created' ], $this->buffered_slugs() );
+		$this->assertSame( [ 'user_created' ], $this->reported_slugs() );
 
 		Notifier::reset();
+		Hooks::reset();
 
 		// Promoting them is the mirror image: role_changed's filter matches and
 		// there is no creation for user_created's to match.
 		( new WP_User( $user_id ) )->set_role( 'administrator' );
 
-		$this->assertSame( [ 'role_changed' ], $this->buffered_slugs() );
+		$this->assertSame( [ 'role_changed' ], $this->reported_slugs() );
 	}
 
 	public function test_changing_a_role_buffers_a_role_change_with_both_sides(): void {
 		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		( new WP_User( $user_id ) )->set_role( 'administrator' );
 
-		$events = Notifier::buffered();
+		$events = Notifier::prepared();
 		$this->assertCount( 1, $events );
 		$this->assertSame( 'role_changed', $events[0]->slug );
 		$this->assertSame( [ 'subscriber' ], $events[0]->old_roles );
@@ -121,6 +135,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		// attacker code — is invisible to a set_user_role-only listener.
 		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		( new WP_User( $user_id ) )->add_role( 'administrator' );
 
@@ -135,6 +150,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		( new WP_User( $user_id ) )->add_role( 'editor' );
 		Notifier::reset();
+		Hooks::reset();
 
 		( new WP_User( $user_id ) )->remove_role( 'editor' );
 
@@ -148,6 +164,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 	public function test_a_role_added_alongside_an_existing_one_is_reported_once(): void {
 		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		( new WP_User( $user_id ) )->add_role( 'administrator' );
 
@@ -169,10 +186,11 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		( new WP_User( $user_id ) )->add_role( 'editor' );
 		Notifier::reset();
+		Hooks::reset();
 
 		( new WP_User( $user_id ) )->set_role( 'administrator' );
 
-		$events = Notifier::buffered();
+		$events = Notifier::prepared();
 		$this->assertCount( 1, $events );
 		$this->assertSame( 'role_changed', $events[0]->slug );
 		$this->assertSame( [ 'subscriber', 'editor' ], $events[0]->old_roles );
@@ -223,10 +241,11 @@ class EventCaptureTest extends WP_UnitTestCase {
 
 		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		( new WP_User( $user_id ) )->set_role( 'administrator' );
 
-		$events = Notifier::buffered();
+		$events = Notifier::prepared();
 		$this->assertCount( 1, $events, 'one promotion is one event however the hook was dispatched' );
 		$this->assertSame( 'role_changed', $events[0]->slug );
 		$this->assertSame( [ 'subscriber' ], $events[0]->old_roles );
@@ -240,6 +259,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		// replacing one, and that escalation is the whole of the news.
 		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		( new UserWatch_Subclassed_User( $user_id ) )->set_role( 'administrator' );
 
@@ -253,6 +273,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 	public function test_changing_a_password_through_wp_update_user_is_captured(): void {
 		$user_id = self::factory()->user->create( [ 'role' => 'editor' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		wp_update_user( [ 'ID' => $user_id, 'user_pass' => 'a-brand-new-password' ] );
 
@@ -282,6 +303,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 			'role'       => 'subscriber',
 		] );
 		Notifier::reset();
+		Hooks::reset();
 
 		wp_update_user( [
 			'ID'         => $user_id,
@@ -304,6 +326,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 	public function test_two_role_changes_in_one_request_report_the_final_role(): void {
 		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		$user = new WP_User( $user_id );
 		$user->set_role( 'editor' );
@@ -347,6 +370,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 			'role'       => 'subscriber',
 		] );
 		Notifier::reset();
+		Hooks::reset();
 
 		$user = new WP_User( $user_id );
 		$user->add_role( 'administrator' );
@@ -372,6 +396,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		$user = new WP_User( $user_id );
 		$user->set_role( 'editor' );
@@ -399,6 +424,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 			'role'       => 'subscriber',
 		] );
 		Notifier::reset();
+		Hooks::reset();
 
 		wp_update_user( [
 			'ID'         => $user_id,
@@ -408,7 +434,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		] );
 
 		$role_events = array_values( array_filter(
-			Notifier::buffered(),
+			Notifier::prepared(),
 			fn( $e ) => 'role_changed' === $e->slug
 		) );
 
@@ -449,10 +475,11 @@ class EventCaptureTest extends WP_UnitTestCase {
 		// empty role set, and reads as a role with no name.
 		$user_id = self::factory()->user->create( [ 'role' => 'editor' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		( new WP_User( $user_id ) )->set_role( '' );
 
-		$events = Notifier::buffered();
+		$events = Notifier::prepared();
 		$this->assertCount( 1, $events );
 		$this->assertSame( 'role_changed', $events[0]->slug );
 		$this->assertSame( [], $events[0]->new_roles );
@@ -461,6 +488,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 	public function test_removing_every_role_is_reported_as_none(): void {
 		$user_id = self::factory()->user->create( [ 'role' => 'editor' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		( new WP_User( $user_id ) )->set_role( '' );
 
@@ -475,6 +503,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 	public function test_a_profile_save_that_does_not_touch_the_password_is_not_a_password_change(): void {
 		$user_id = self::factory()->user->create( [ 'role' => 'editor' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		wp_update_user( [ 'ID' => $user_id, 'display_name' => 'Renamed' ] );
 
@@ -486,6 +515,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		// goes through wp_set_password() and never fires profile_update.
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		reset_password( new WP_User( $user_id ), 'reset-to-this-password' );
 
@@ -522,6 +552,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		);
 
 		Notifier::reset();
+		Hooks::reset();
 
 		$this->assertInstanceOf(
 			WP_User::class,
@@ -537,6 +568,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		$this->downgrade_password_hash( $user_id, 'the-old-password' );
 		Notifier::reset();
+		Hooks::reset();
 
 		reset_password( new WP_User( $user_id ), 'a-genuinely-different-password' );
 
@@ -583,6 +615,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		// there is nothing for the verification to decide.
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		$calls = 0;
 		$this->count_password_checks( $calls );
@@ -602,6 +635,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$this->downgrade_password_hash( $user_id, 'the-old-password' );
 		add_filter( 'check_password', '__return_true' );
 		Notifier::reset();
+		Hooks::reset();
 
 		reset_password( new WP_User( $user_id ), 'a-genuinely-different-password' );
 
@@ -613,6 +647,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		// impossible. The handler must fail open and report rather than go silent.
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		do_action( 'wp_set_password', 'some-new-password', $user_id );
 
@@ -628,6 +663,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		// path every pre-6.7 site takes on every single password write.
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		$calls = 0;
 		$this->count_password_checks( $calls );
@@ -674,6 +710,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		$this->downgrade_password_hash( $user_id, 'the-old-password' );
 		Notifier::reset();
+		Hooks::reset();
 
 		$accepted = null;
 		add_filter( 'check_password', function ( $check ) use ( &$accepted ) {
@@ -736,6 +773,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		reset_password( new WP_User( $user_id ), $plaintext );
 
@@ -826,13 +864,14 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$granted  = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		$replaced = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		( new WP_User( $granted ) )->add_role( 'administrator' );
 		do_action( 'set_user_role', $replaced, 'editor', [ 'subscriber' ] );
 
 		$this->assertSame(
 			[ $granted, $replaced ],
-			array_map( fn( $e ) => $e->user_id, Notifier::buffered() ),
+			array_map( fn( $e ) => $e->user_id, Notifier::prepared() ),
 			'a grant held for one user may not be withdrawn by another user’s role change'
 		);
 	}
@@ -856,12 +895,13 @@ class EventCaptureTest extends WP_UnitTestCase {
 		}, 10, 1 );
 
 		Notifier::reset();
+		Hooks::reset();
 		( new WP_User( $promoted ) )->set_role( 'administrator' );
 
 		$this->assertTrue( $interfered, 'precondition: the interfering callback must have run' );
 
 		$for_promoted = array_values( array_filter(
-			Notifier::buffered(),
+			Notifier::prepared(),
 			fn( $e ) => $e->user_id === $promoted && 'role_changed' === $e->slug
 		) );
 
@@ -879,6 +919,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		$this->downgrade_password_hash( $user_id, 'the-old-password' );
 		Notifier::reset();
+		Hooks::reset();
 
 		add_filter( 'check_password', function () {
 			throw new RuntimeException( 'a third-party callback exploded' );
@@ -897,25 +938,87 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $left, 'the capture filter must be removed even when the chain throws' );
 	}
 
-	public function test_a_grant_no_longer_open_to_being_superseded_survives_a_later_change(): void {
-		// A set_user_role for a different user ends the run that was being held,
-		// and has to say so rather than merely decline to act on it. Left open,
-		// the hold is still standing when a genuine, unrelated role change
-		// arrives for the original user later in the request — and that one
-		// withdraws the standalone grant it never fired, so an account handed
-		// the administrator role goes unreported behind a routine demotion.
+	public function test_an_earlier_grant_does_not_stop_a_later_change_being_reported_once(): void {
+		// A standalone grant used to be remembered against the user until
+		// something matched it, so a later set_role() naming a different role
+		// found the wrong thing remembered, left its own steps in place, and
+		// reported one change twice.
+		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		( new WP_User( $user_id ) )->add_role( 'editor' );
+		Notifier::reset();
+		Hooks::reset();
+
+		( new WP_User( $user_id ) )->remove_role( 'editor' );
+		( new WP_User( $user_id ) )->set_role( '' );
+
+		$reported = Notifier::prepared();
+
+		$this->assertCount( 1, $reported, 'one change may not be reported twice' );
+		$this->assertSame( [ 'administrator' ], $reported[0]->old_roles );
+		$this->assertSame( [], $reported[0]->new_roles );
+	}
+
+	public function test_a_grant_and_a_later_change_naming_the_same_role_report_once(): void {
+		// Deciding what belonged together by the role named meant two unrelated
+		// runs that happened to name the same role were treated as one.
+		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+		Notifier::reset();
+		Hooks::reset();
+
+		( new WP_User( $user_id ) )->add_role( 'administrator' );
+		( new WP_User( $user_id ) )->set_role( 'administrator' );
+
+		$reported = Notifier::prepared();
+
+		$this->assertCount( 1, $reported );
+		$this->assertContains( 'administrator', $reported[0]->old_roles,
+			'the granted role must still be named' );
+	}
+
+	public function test_a_run_whose_grant_could_not_be_read_is_still_reconciled(): void {
+		// The grant handler returns early when the user cannot be read. What it
+		// would have recorded must not be what decides whether the rest of the
+		// run is core's own; set_user_role having fired is enough.
+		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		( new WP_User( $user_id ) )->add_role( 'editor' );
+		Notifier::reset();
+		Hooks::reset();
+
+		do_action( 'remove_user_role', $user_id, 'editor' );
+		do_action( 'set_user_role', $user_id, 'administrator', [ 'administrator', 'editor' ] );
+
+		$this->assertCount( 1, Notifier::prepared(),
+			'core’s account must replace the step even when the grant was never seen' );
+	}
+
+	public function test_a_standalone_grant_folded_into_a_later_change_is_still_named(): void {
+		// A standalone add_role() and a later, unrelated set_user_role for the
+		// same user are indistinguishable from the two halves of one set_role()
+		// until the request ends, and where core has spoken for a user its own
+		// account is the one kept. So this reports one change for that user
+		// rather than two — but the role that was granted is not lost with the
+		// step that announced it: core's previous set still names it, because
+		// the grant had already happened when core read it.
 		$granted = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		$other   = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		( new WP_User( $granted ) )->add_role( 'administrator' );
 		do_action( 'set_user_role', $other, 'editor', [ 'subscriber' ] );
 		do_action( 'set_user_role', $granted, 'editor', [ 'subscriber', 'administrator' ] );
 
+		$reported = Notifier::prepared();
+
 		$this->assertSame(
-			[ $granted, $other, $granted ],
-			array_map( fn( $e ) => $e->user_id, Notifier::buffered() ),
-			'the grant was no longer supersedable once another user’s change arrived'
+			[ $granted, $other ],
+			array_map( fn( $e ) => $e->user_id, $reported ),
+			'core’s own account replaces the step it superseded'
+		);
+		$this->assertContains(
+			'administrator',
+			$reported[0]->old_roles,
+			'the granted role must still be named, not lost with the step that announced it'
 		);
 	}
 
@@ -932,12 +1035,13 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$watched   = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		$unwatched = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		( new WP_User( $watched ) )->add_role( 'administrator' );
-		$this->assertCount( 1, Notifier::buffered(), 'precondition: the grant must have been buffered' );
+		$this->assertCount( 1, Notifier::prepared(), 'precondition: the grant must have been buffered' );
 
 		( new WP_User( $unwatched ) )->add_role( 'editor' );
-		$this->assertCount( 1, Notifier::buffered(), 'precondition: an editor grant must not be watched' );
+		$this->assertCount( 1, Notifier::prepared(), 'precondition: an editor grant must not be watched' );
 
 		// The set_user_role that closes a run names the role the run granted —
 		// administrator here, because that is what was granted above. Naming a
@@ -946,7 +1050,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		// must keep both events.
 		do_action( 'set_user_role', $watched, 'administrator', [ 'subscriber' ] );
 
-		$events = Notifier::buffered();
+		$events = Notifier::prepared();
 		$this->assertCount( 1, $events, 'the grant set_role() fired on its way here must have been taken back' );
 		$this->assertSame( [ 'subscriber' ], $events[0]->old_roles );
 	}
@@ -961,9 +1065,10 @@ class EventCaptureTest extends WP_UnitTestCase {
 
 		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		( new WP_User( $user_id ) )->add_role( 'administrator' );
-		$this->assertCount( 1, Notifier::buffered(), 'precondition: the grant must have been buffered' );
+		$this->assertCount( 1, Notifier::prepared(), 'precondition: the grant must have been buffered' );
 
 		$wpdb->delete( $wpdb->users, [ 'ID' => $user_id ] );
 		clean_user_cache( $user_id );
@@ -971,7 +1076,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 
 		do_action( 'set_user_role', $user_id, 'administrator', [ 'subscriber' ] );
 
-		$this->assertSame( [], Notifier::buffered() );
+		$this->assertSame( [], Notifier::prepared() );
 	}
 
 	/**
@@ -998,6 +1103,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		$this->downgrade_password_hash( $user_id, 'the-old-password' );
 		Notifier::reset();
+		Hooks::reset();
 
 		$calls = 0;
 		$this->count_password_checks( $calls );
@@ -1021,6 +1127,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 			'role'       => 'administrator',
 		] );
 		Notifier::reset();
+		Hooks::reset();
 
 		do_action( 'wpmu_delete_user', $user_id );
 
@@ -1036,6 +1143,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		wp_delete_user( $user_id );
 
@@ -1060,6 +1168,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 			'role'       => 'administrator',
 		] );
 		Notifier::reset();
+		Hooks::reset();
 
 		do_action( 'wpmu_delete_user', $user_id, new WP_User( $user_id ) );
 
@@ -1084,6 +1193,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 			'role'       => 'administrator',
 		] );
 		Notifier::reset();
+		Hooks::reset();
 
 		$this->assertTrue( wpmu_delete_user( $user_id ) );
 		$this->assertFalse( get_userdata( $user_id ), 'precondition: the account must really be gone' );
@@ -1103,6 +1213,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		wp_delete_user( $user_id );
 
@@ -1124,6 +1235,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 
 		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		Notifier::reset();
+		Hooks::reset();
 
 		require_once ABSPATH . 'wp-admin/includes/user.php';
 		wp_delete_user( $user_id );
@@ -1226,6 +1338,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 			],
 		] ) );
 		Notifier::reset();
+		Hooks::reset();
 
 		self::factory()->user->create( [ 'role' => 'subscriber' ] );
 

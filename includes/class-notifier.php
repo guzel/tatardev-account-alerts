@@ -16,6 +16,9 @@ class Notifier {
 	/** @var int[] User IDs created during this request. */
 	private static array $created = [];
 
+	/** @var int[] User IDs core reported a role change for during this request. */
+	private static array $core_role_reports = [];
+
 	public static function register(): void {
 		add_action( 'shutdown', [ __CLASS__, 'flush' ] );
 	}
@@ -25,30 +28,23 @@ class Notifier {
 	}
 
 	/**
-	 * Takes back events a later, authoritative event has superseded.
+	 * Record that core reported a role change for this user itself.
 	 *
-	 * Some of what core reports has to be buffered before it is known whether
-	 * a better description of the same change is still coming: the role
-	 * actions WP_User::set_role() fires on its way are indistinguishable from
-	 * standalone ones until set_user_role arrives with the real previous
-	 * roles. Buffering them and taking them back keeps the buffer in the order
-	 * things happened, which deferring them would not.
+	 * Whether the role actions WP_User::set_role() fires on its way are its own
+	 * or standalone cannot be answered when they arrive — nothing core passes
+	 * distinguishes them, and every attempt to guess from the order they came
+	 * in, or from the stack they came through, was wrong in some other case.
 	 *
-	 * Matching is by identity, so an event that merely looks the same as a
-	 * withdrawn one — the same user promoted the same way twice in a request —
-	 * stays. Events that were never buffered, because a filter rejected them
-	 * or because the buffer has since been reset, are silently ignored.
+	 * By the end of the request it is not a guess. Either set_user_role fired
+	 * for this user or it did not, and where it did, its account of the change
+	 * is the one core gave the real previous roles to. So the question is asked
+	 * once, at flush, against a set of events that is finished.
+	 *
+	 * Recorded regardless of whether an event followed: a user who cannot be
+	 * read, or a change the filter rejects, still means core spoke for them.
 	 */
-	public static function withdraw( Event ...$events ): void {
-		foreach ( $events as $event ) {
-			$index = array_search( $event, self::$buffer, true );
-
-			if ( false !== $index ) {
-				unset( self::$buffer[ $index ] );
-			}
-		}
-
-		self::$buffer = array_values( self::$buffer );
+	public static function mark_core_role_report( int $user_id ): void {
+		self::$core_role_reports[] = $user_id;
 	}
 
 	/**
@@ -61,13 +57,32 @@ class Notifier {
 	}
 
 	public static function reset(): void {
-		self::$buffer  = [];
-		self::$created = [];
+		self::$buffer            = [];
+		self::$created           = [];
+		self::$core_role_reports = [];
 	}
 
-	/** @return Event[] */
+	/**
+	 * Everything captured so far, before anything is reconciled.
+	 *
+	 * @return Event[]
+	 */
 	public static function buffered(): array {
 		return self::$buffer;
+	}
+
+	/**
+	 * What flush() would report if the request ended now, without sending.
+	 *
+	 * The buffer is the raw record of what core announced; several of those
+	 * announcements describe one change, and which of them is true is only
+	 * settled once the request is over. Anything asking what the plugin
+	 * reports, rather than what it heard, wants this.
+	 *
+	 * @return Event[]
+	 */
+	public static function prepared(): array {
+		return self::prepare( self::$buffer );
 	}
 
 	public static function flush(): void {
@@ -77,8 +92,9 @@ class Notifier {
 		// created list belongs to the same batch: keeping it past a flush would
 		// silently suppress a genuine later promotion of that user, which is
 		// exactly what a provision-then-promote script does.
-		self::$buffer  = [];
-		self::$created = [];
+		self::$buffer            = [];
+		self::$created           = [];
+		self::$core_role_reports = [];
 
 		if ( ! $events ) {
 			return;
@@ -131,14 +147,72 @@ class Notifier {
 		$prepared = [];
 
 		foreach ( $groups as $group ) {
-			if ( 'role_changed' === $group[0]->slug && self::never_moved( $group ) ) {
-				continue;
+			if ( 'role_changed' === $group[0]->slug ) {
+				$group = self::core_account_of( $group );
+
+				if ( ! $group || self::never_moved( $group ) ) {
+					continue;
+				}
 			}
 
 			$prepared[] = self::collapse( $group );
 		}
 
 		return $prepared;
+	}
+
+	/**
+	 * The group as core told it, where core told it at all.
+	 *
+	 * WP_User::set_role() fires add_user_role and remove_user_role on its way
+	 * to set_user_role, and those two name only the role that moved, so the set
+	 * it moved from has to be reconstructed from the roles the user holds now —
+	 * which set_role() has already replaced. The reconstruction is therefore
+	 * wrong for exactly the events set_role() fired, and right for a standalone
+	 * add_role() or remove_role(), which fires no set_user_role at all.
+	 *
+	 * Nothing distinguishes them as they arrive. What distinguishes them is
+	 * whether set_user_role ever came for that user, and by the time the buffer
+	 * is prepared that is settled. Where it came, core's own account replaces
+	 * the steps it took; where it never came, the reconstruction is all there
+	 * is and it stands.
+	 *
+	 * The cost is a standalone add_role() or remove_role() that happens to
+	 * share a request with an unrelated set_role() for the same user: its step
+	 * is dropped as though it had been part of that call. A grant survives the
+	 * fold, because it had already happened when core read the previous roles
+	 * and so is named in them. A removal does not: core read the roles after it,
+	 * so a role given up earlier in the request goes unmentioned. Reporting both
+	 * steps instead would mean reporting the reconstruction that set_role()
+	 * makes wrong, which is the worse of the two — a privilege given up is not
+	 * the reading this plugin exists to protect.
+	 *
+	 * @param Event[] $group
+	 * @return Event[] Possibly empty, when core spoke and its own event was
+	 *                 filtered out or its user could no longer be read.
+	 */
+	private static function core_account_of( array $group ): array {
+		if ( ! in_array( $group[0]->user_id, self::$core_role_reports, true ) ) {
+			return $group;
+		}
+
+		return array_values( array_filter( $group, static fn( Event $e ) => ! $e->derived ) );
+	}
+
+	/**
+	 * Every role named on either side of any event in a group.
+	 *
+	 * @param Event[] $group
+	 * @return string[]
+	 */
+	private static function spanned_roles( array $group ): array {
+		$spanned = [];
+
+		foreach ( $group as $event ) {
+			$spanned = array_merge( $spanned, $event->old_roles, $event->new_roles );
+		}
+
+		return array_values( array_unique( $spanned ) );
 	}
 
 	/**
@@ -215,11 +289,7 @@ class Notifier {
 
 		$first   = $group[0];
 		$last    = $group[ count( $group ) - 1 ];
-		$spanned = [];
-
-		foreach ( $group as $event ) {
-			$spanned = array_merge( $spanned, $event->old_roles, $event->new_roles );
-		}
+		$spanned = self::spanned_roles( $group );
 
 		return new Event(
 			$last->slug,

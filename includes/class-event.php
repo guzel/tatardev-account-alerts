@@ -48,6 +48,17 @@ class Event {
 	 * @var string[]
 	 */
 	public array $spanned_roles;
+	/**
+	 * Whether the two sides of this event were reconstructed rather than given.
+	 *
+	 * add_user_role and remove_user_role name only the role that moved, so the
+	 * set it moved from has to be worked out from the roles the user holds now.
+	 * WP_User::set_role() replaces those roles before it fires either action,
+	 * so the reconstruction is wrong for the ones it fires on its way to
+	 * set_user_role — and set_user_role, which core gives the real previous
+	 * set, is the account to believe wherever both exist.
+	 */
+	public bool $derived;
 
 	public function __construct(
 		string $slug,
@@ -60,8 +71,11 @@ class Event {
 		?string $occurred_at = null,
 		?string $actor_login = null,
 		?string $actor_email = null,
-		?array $spanned_roles = null
+		?array $spanned_roles = null,
+		bool $derived = false
 	) {
+		$this->derived = $derived;
+
 		$this->slug        = $slug;
 		$this->user_id     = $user_id;
 		$this->user_login  = $user_login;
