@@ -13,10 +13,28 @@ class Notifier {
 	/** @var Event[] */
 	private static array $buffer = [];
 
-	/** @var int[] User IDs created during this request. */
+	/**
+	 * Users created during this request, as keys.
+	 *
+	 * Keyed rather than listed because both of these are written once per
+	 * announcement and read once per group: a list repeats a user for every
+	 * announcement about them and is scanned end to end for every group, which
+	 * on a bulk operation is a cost that grows with the square of its size.
+	 *
+	 * @var array<int,true>
+	 */
 	private static array $created = [];
 
-	/** @var int[] User IDs core reported a role change for during this request. */
+	/**
+	 * Users core reported a role change for during this request, as keys.
+	 *
+	 * Recorded whether or not an event followed, so this counts announcements
+	 * rather than events and can hold users the buffer never did — a role
+	 * change nobody asked to watch still means core spoke. One key per user
+	 * keeps that bounded by the users a request touches.
+	 *
+	 * @var array<int,true>
+	 */
 	private static array $core_role_reports = [];
 
 	public static function register(): void {
@@ -44,7 +62,7 @@ class Notifier {
 	 * read, or a change the filter rejects, still means core spoke for them.
 	 */
 	public static function mark_core_role_report( int $user_id ): void {
-		self::$core_role_reports[] = $user_id;
+		self::$core_role_reports[ $user_id ] = true;
 	}
 
 	/**
@@ -53,7 +71,7 @@ class Notifier {
 	 * user are part of creating it, not separate changes.
 	 */
 	public static function mark_created( int $user_id ): void {
-		self::$created[] = $user_id;
+		self::$created[ $user_id ] = true;
 	}
 
 	public static function reset(): void {
@@ -135,7 +153,7 @@ class Notifier {
 			// Role and password events for a user created this request are
 			// part of the creation, not independent changes.
 			if ( in_array( $event->slug, [ 'role_changed', 'password_changed' ], true )
-				&& in_array( $event->user_id, self::$created, true ) ) {
+				&& isset( self::$created[ $event->user_id ] ) ) {
 				continue;
 			}
 
@@ -192,7 +210,7 @@ class Notifier {
 	 *                 filtered out or its user could no longer be read.
 	 */
 	private static function core_account_of( array $group ): array {
-		if ( ! in_array( $group[0]->user_id, self::$core_role_reports, true ) ) {
+		if ( ! isset( self::$core_role_reports[ $group[0]->user_id ] ) ) {
 			return $group;
 		}
 
