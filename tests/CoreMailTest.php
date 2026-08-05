@@ -145,7 +145,11 @@ class CoreMailTest extends WP_UnitTestCase {
 		// The filter is answered only to say no. A site that already stops one
 		// of these some other way must keep that answer.
 		$this->store( [ 'admin_registration' => false, 'user_registration' => false ] );
-		add_filter( 'wp_send_new_user_notification_to_admin', '__return_false', 20 );
+
+		// Earlier than this plugin's own filter on purpose. Registered after it,
+		// the other answer would be the last word whatever this plugin returned,
+		// and the test would pass without proving anything.
+		add_filter( 'wp_send_new_user_notification_to_admin', '__return_false', 5 );
 
 		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
 		$this->capture_mail();
