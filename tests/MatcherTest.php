@@ -74,4 +74,37 @@ class MatcherTest extends WP_UnitTestCase {
 
 		$this->assertSame( [ 'editor', 'subscriber' ], $event->relevant_roles() );
 	}
+
+	public function test_an_unfolded_event_spans_its_own_two_sides(): void {
+		// spanned_roles is the union the notifier records when it folds several
+		// events into one, and describe() reads it to name a role held only in
+		// the middle of a request. An event nobody folded has to answer the same
+		// question about itself: defaulting it to nothing leaves a collapsed
+		// group's role list at the mercy of whoever remembers to pass it in.
+		$event = $this->event( [ 'editor', 'subscriber' ], [ 'subscriber' ] );
+
+		$this->assertSame( [ 'editor', 'subscriber' ], $event->spanned_roles );
+	}
+
+	public function test_a_spanned_role_list_is_deduplicated_as_it_is_recorded(): void {
+		// The notifier builds it by concatenating both sides of every event in
+		// a group, so the same role arrives several times over as a matter of
+		// course. Reporting "Administrator, Administrator, Administrator" as
+		// the roles held during a request is noise in a security alert.
+		$event = new Event(
+			'role_changed',
+			7,
+			'jo',
+			'jo@example.com',
+			[ 'subscriber' ],
+			[ 'subscriber' ],
+			0,
+			'2026-01-01 00:00:00',
+			'',
+			'',
+			[ 'subscriber', 'administrator', 'subscriber' ]
+		);
+
+		$this->assertSame( [ 'subscriber', 'administrator' ], $event->spanned_roles );
+	}
 }

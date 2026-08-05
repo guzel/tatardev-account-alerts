@@ -619,6 +619,353 @@ class EventCaptureTest extends WP_UnitTestCase {
 		$this->assertContains( 'password_changed', $this->buffered_slugs() );
 	}
 
+	public function test_a_password_set_without_old_user_data_does_not_pay_for_a_verification(): void {
+		// There is nothing to verify the plaintext against, so asking is not
+		// merely useless: wp_password_needs_rehash() says an empty hash needs
+		// rehashing (pluggable.php:2922 — bcrypt is in use and '' carries no
+		// $wp prefix), which sends every one of these into a full check. The
+		// cheap emptiness test in front of it is what stops that. It is the
+		// path every pre-6.7 site takes on every single password write.
+		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		Notifier::reset();
+
+		$calls = 0;
+		$this->count_password_checks( $calls );
+
+		do_action( 'wp_set_password', 'some-new-password', $user_id );
+
+		$this->assertSame( 0, $calls, 'there is no previous hash to verify against' );
+	}
+
+	/**
+	 * How many arguments each callback on the check_password filter asks for,
+	 * read while the plugin's own capture is registered.
+	 *
+	 * Reading it afterwards would find nothing: the capture is taken off again
+	 * before still_verifies() returns.
+	 *
+	 * @return int[]
+	 */
+	private function check_password_accepted_args(): array {
+		global $wp_filter;
+
+		$accepted = [];
+		foreach ( ( $wp_filter['check_password'] ?? null )?->callbacks ?? [] as $priority => $at_priority ) {
+			if ( PHP_INT_MIN !== $priority ) {
+				continue;
+			}
+
+			foreach ( $at_priority as $callback ) {
+				$accepted[] = (int) $callback['accepted_args'];
+			}
+		}
+
+		return $accepted;
+	}
+
+	public function test_the_re_hash_capture_is_never_handed_the_plaintext(): void {
+		// wp_check_password() passes the plaintext to every check_password
+		// callback as the second argument. The capture wants only the first,
+		// and asking for more would put the plaintext into a closure frame that
+		// carries no #[\SensitiveParameter] — so any uncaught error underneath
+		// it writes the password into the PHP error log with the trace.
+		// WP_Hook slices the call to accepted_args, so the registration is
+		// where that is decided and the only place it can be observed.
+		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		$this->downgrade_password_hash( $user_id, 'the-old-password' );
+		Notifier::reset();
+
+		$accepted = null;
+		add_filter( 'check_password', function ( $check ) use ( &$accepted ) {
+			$accepted ??= $this->check_password_accepted_args();
+
+			return $check;
+		}, PHP_INT_MIN + 1, 1 );
+
+		reset_password( new WP_User( $user_id ), 'a-genuinely-different-password' );
+
+		$this->assertSame(
+			[ 1 ],
+			$accepted,
+			'the re-hash capture must ask for the filtered value alone'
+		);
+	}
+
+	/**
+	 * The arguments PHP would show for the plugin's password handler in a stack
+	 * trace, read from inside its own call.
+	 *
+	 * debug_backtrace() carries argument values, and that is what an error
+	 * handler, a logging plugin and every APM agent read when a request fails.
+	 * Whatever this frame holds is what would be written to the log.
+	 *
+	 * @return array|null The frame's arguments, or null if the frame is not on
+	 *                    the stack at all.
+	 */
+	private function password_handler_frame_args(): ?array {
+		foreach ( debug_backtrace() as $frame ) {
+			if ( Hooks::class === ( $frame['class'] ?? '' )
+				&& 'on_wp_set_password' === ( $frame['function'] ?? '' ) ) {
+				return $frame['args'] ?? [];
+			}
+		}
+
+		return null;
+	}
+
+	public function test_the_password_handler_keeps_the_plaintext_out_of_a_stack_trace(): void {
+		// The plugin is handed every password the site sets. It compares one
+		// against the previous hash and discards it, but a plugin frame holding
+		// a plaintext argument does not need the plugin to do anything with it:
+		// any uncaught error below this point writes the whole trace, arguments
+		// and all, to the PHP error log — where it is readable by everyone with
+		// log access and by whatever ships the logs off-site.
+		//
+		// The observation point is the option read the handler makes on its way
+		// to buffering the event, so the frame is inspected while it is live.
+		$plaintext = 'Correct-Horse-Battery-Staple-42';
+		$captured  = null;
+
+		add_filter( 'pre_option_' . Settings::OPTION, function ( $pre ) use ( &$captured ) {
+			if ( null === $captured ) {
+				$captured = $this->password_handler_frame_args();
+			}
+
+			return $pre;
+		} );
+
+		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		Notifier::reset();
+
+		reset_password( new WP_User( $user_id ), $plaintext );
+
+		$this->assertIsArray( $captured, 'precondition: the handler frame must have been on the stack' );
+		$this->assertNotContains(
+			$plaintext,
+			$captured,
+			'the plaintext password may never be readable in a plugin stack frame'
+		);
+		$this->assertInstanceOf(
+			SensitiveParameterValue::class,
+			$captured[0],
+			'the password parameter must be redacted by #[\SensitiveParameter]'
+		);
+	}
+
+	public function test_the_meta_filter_is_never_handed_the_plaintext_password(): void {
+		// wp_insert_user() passes four arguments to insert_user_meta, and the
+		// fourth is the raw $userdata array — plaintext user_pass and all. This
+		// handler has no #[\SensitiveParameter] to keep an argument out of a
+		// stack trace, so the only protection is never asking for it: it is
+		// registered for three arguments, and WP_Hook slices the call to that
+		// (wp-includes/class-wp-hook.php, array_slice on accepted_args).
+		$plaintext = 'Correct-Horse-Battery-Staple-42';
+		$probe     = new UserWatch_Meta_Filter_Probe();
+
+		apply_filters(
+			'insert_user_meta',
+			[ 'nickname' => 'someone' ],
+			$probe,
+			true,
+			[ 'user_login' => 'someone', 'user_pass' => $plaintext ]
+		);
+
+		try {
+			$this->assertNotSame( '', $probe->handler_args, 'precondition: the handler must have run and read the user' );
+			$this->assertStringNotContainsString( $plaintext, $probe->handler_args );
+		} finally {
+			// The probe answers to ID 0, so the handler noted a staleness flag
+			// against it. profile_update is where such a note is discharged.
+			Hooks::on_profile_update( 0, null );
+		}
+	}
+
+	public function test_the_meta_filter_passes_the_user_meta_through_untouched(): void {
+		// The filter is hooked to note something in passing and nothing else.
+		// Returning anything but the meta it was given destroys the meta of
+		// every user created or updated anywhere on the site — first name,
+		// nickname, description, the lot — silently, on every request.
+		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+
+		wp_update_user( [
+			'ID'         => $user_id,
+			'first_name' => 'Jo',
+			'nickname'   => 'jojo',
+		] );
+
+		$this->assertSame( 'Jo', get_user_meta( $user_id, 'first_name', true ) );
+		$this->assertSame( 'jojo', get_user_meta( $user_id, 'nickname', true ) );
+	}
+
+	public function test_creating_a_user_notes_no_staleness_to_discharge(): void {
+		// A creation has no earlier row for the cache to be stale against, and
+		// nothing discharges a note taken during one: profile_update is the last
+		// statement of wp_insert_user()'s *update* branch and never fires for a
+		// creation. Noting it anyway buys every registration on the site a
+		// needless clean_user_cache() and the re-read that follows it.
+		$flags = null;
+
+		add_filter( 'insert_user_meta', function ( $meta ) use ( &$flags ) {
+			$flags = $this->stale_cache_flags();
+
+			return $meta;
+		}, 11 );
+
+		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+
+		$this->assertIsArray( $flags, 'precondition: the filter must have run during the creation' );
+		$this->assertArrayNotHasKey( $user_id, $flags );
+	}
+
+	public function test_a_role_grant_held_for_one_user_is_not_taken_back_by_another(): void {
+		// Only a set_user_role for the *same* user supersedes what is being
+		// held. A bulk promotion, or any plugin that announces a role change it
+		// wrote itself, fires set_user_role for a different account — and a
+		// standalone add_role() for the first one is a real escalation that
+		// nothing else will ever report.
+		$granted  = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+		$replaced = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+		Notifier::reset();
+
+		( new WP_User( $granted ) )->add_role( 'administrator' );
+		do_action( 'set_user_role', $replaced, 'editor', [ 'subscriber' ] );
+
+		$this->assertSame(
+			[ $granted, $replaced ],
+			array_map( fn( $e ) => $e->user_id, Notifier::buffered() ),
+			'a grant held for one user may not be withdrawn by another user’s role change'
+		);
+	}
+
+	public function test_a_grant_no_longer_open_to_being_superseded_survives_a_later_change(): void {
+		// A set_user_role for a different user ends the run that was being held,
+		// and has to say so rather than merely decline to act on it. Left open,
+		// the hold is still standing when a genuine, unrelated role change
+		// arrives for the original user later in the request — and that one
+		// withdraws the standalone grant it never fired, so an account handed
+		// the administrator role goes unreported behind a routine demotion.
+		$granted = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+		$other   = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+		Notifier::reset();
+
+		( new WP_User( $granted ) )->add_role( 'administrator' );
+		do_action( 'set_user_role', $other, 'editor', [ 'subscriber' ] );
+		do_action( 'set_user_role', $granted, 'editor', [ 'subscriber', 'administrator' ] );
+
+		$this->assertSame(
+			[ $granted, $other, $granted ],
+			array_map( fn( $e ) => $e->user_id, Notifier::buffered() ),
+			'the grant was no longer supersedable once another user’s change arrived'
+		);
+	}
+
+	public function test_a_role_change_nobody_asked_to_watch_does_not_release_another_hold(): void {
+		// What is held is only ever an event that was actually buffered. An
+		// event the filter rejected was never in the buffer, so holding it puts
+		// a placeholder in the way of the real one: the set_user_role that
+		// should have taken back the earlier user's grant finds the hold now
+		// belongs to someone else and leaves it in place. The grant is then
+		// reported alongside the set_user_role event that supersedes it — the
+		// same change twice, one of them reconstructed the wrong way round.
+		$this->watch_administrators_only();
+
+		$watched   = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+		$unwatched = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+		Notifier::reset();
+
+		( new WP_User( $watched ) )->add_role( 'administrator' );
+		$this->assertCount( 1, Notifier::buffered(), 'precondition: the grant must have been buffered' );
+
+		( new WP_User( $unwatched ) )->add_role( 'editor' );
+		$this->assertCount( 1, Notifier::buffered(), 'precondition: an editor grant must not be watched' );
+
+		do_action( 'set_user_role', $watched, 'editor', [ 'subscriber', 'administrator' ] );
+
+		$events = Notifier::buffered();
+		$this->assertCount( 1, $events, 'the grant set_role() fired on its way here must have been taken back' );
+		$this->assertSame( [ 'subscriber', 'administrator' ], $events[0]->old_roles );
+	}
+
+	public function test_a_held_role_event_is_taken_back_even_when_the_user_is_already_gone(): void {
+		// set_user_role supersedes what set_role() fired on its way here whether
+		// or not the account can still be read. An account removed in the same
+		// request otherwise leaves the add_user_role event behind, and that one
+		// reconstructs the old role set from a list set_role() had already
+		// rewritten — so it reports the change the wrong way round.
+		global $wpdb;
+
+		$user_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+		Notifier::reset();
+
+		( new WP_User( $user_id ) )->add_role( 'administrator' );
+		$this->assertCount( 1, Notifier::buffered(), 'precondition: the grant must have been buffered' );
+
+		$wpdb->delete( $wpdb->users, [ 'ID' => $user_id ] );
+		clean_user_cache( $user_id );
+		$this->assertFalse( get_userdata( $user_id ), 'precondition: the account must no longer be readable' );
+
+		do_action( 'set_user_role', $user_id, 'administrator', [ 'subscriber' ] );
+
+		$this->assertSame( [], Notifier::buffered() );
+	}
+
+	/**
+	 * How many callbacks are registered on the check_password filter.
+	 */
+	private function check_password_callbacks(): int {
+		global $wp_filter;
+
+		$total = 0;
+		foreach ( ( $wp_filter['check_password'] ?? null )?->callbacks ?? [] as $at_priority ) {
+			$total += count( $at_priority );
+		}
+
+		return $total;
+	}
+
+	public function test_a_password_verification_leaves_no_filter_behind(): void {
+		// The re-hash guard registers a callback on check_password to read
+		// core's own answer before any other plugin can replace it, and takes it
+		// off again. Left registered it accumulates one closure per password
+		// change — a bulk password rotation over 200,000 accounts leaves 200,000
+		// of them on the hook — each still writing into a by-reference variable
+		// belonging to a call that returned long ago.
+		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		$this->downgrade_password_hash( $user_id, 'the-old-password' );
+		Notifier::reset();
+
+		$calls = 0;
+		$this->count_password_checks( $calls );
+		$before = $this->check_password_callbacks();
+
+		reset_password( new WP_User( $user_id ), 'a-genuinely-different-password' );
+
+		$this->assertSame( 1, $calls, 'precondition: the re-hash guard must have run a verification' );
+		$this->assertSame( $before, $this->check_password_callbacks() );
+	}
+
+	public function test_a_network_deletion_without_the_user_object_is_still_captured(): void {
+		// WordPress before 5.5 passes no WP_User to wpmu_delete_user, and
+		// on_delete_user() is where that is made good: the row is still there
+		// when this fires, so the account can be read back. Without the re-read
+		// a network deletion on those versions reports nothing at all — and
+		// silent deletion of an administrator is the worst thing this plugin
+		// can miss.
+		$user_id = self::factory()->user->create( [
+			'user_login' => 'noobject',
+			'role'       => 'administrator',
+		] );
+		Notifier::reset();
+
+		do_action( 'wpmu_delete_user', $user_id );
+
+		$events = Notifier::buffered();
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'user_deleted', $events[0]->slug );
+		$this->assertSame( 'noobject', $events[0]->user_login );
+		$this->assertSame( [ 'administrator' ], $events[0]->old_roles );
+	}
+
 	public function test_deleting_a_user_captures_their_roles_before_deletion(): void {
 		require_once ABSPATH . 'wp-admin/includes/user.php';
 
@@ -818,6 +1165,45 @@ class EventCaptureTest extends WP_UnitTestCase {
 		self::factory()->user->create( [ 'role' => 'subscriber' ] );
 
 		$this->assertSame( [], $this->buffered_slugs() );
+	}
+}
+
+/**
+ * Stands in for the WP_User the insert_user_meta filter is passed, and reports
+ * what the plugin's own frame was handed at the moment it read the ID.
+ *
+ * A magic property is the only observation point inside a handler that calls
+ * nothing else: reading ->ID is the one thing note_stale_user_cache() does.
+ * The arguments are flattened to text there and then, so a value nested inside
+ * one of them cannot hide from the search, and objects are reduced to their
+ * class name so this probe cannot recurse into itself.
+ */
+class UserWatch_Meta_Filter_Probe {
+	/** Every argument the plugin's frame carried, as text. */
+	public string $handler_args = '';
+
+	/**
+	 * @param string $name The property asked for; the handler only asks for ID.
+	 * @return int A user ID, which is what the handler is reading.
+	 */
+	public function __get( $name ) {
+		unset( $name );
+
+		foreach ( debug_backtrace() as $frame ) {
+			if ( Hooks::class !== ( $frame['class'] ?? '' )
+				|| 'note_stale_user_cache' !== ( $frame['function'] ?? '' ) ) {
+				continue;
+			}
+
+			foreach ( $frame['args'] ?? [] as $arg ) {
+				$this->handler_args .= is_object( $arg ) ? get_class( $arg ) : var_export( $arg, true );
+				$this->handler_args .= "\n";
+			}
+
+			break;
+		}
+
+		return 0;
 	}
 }
 

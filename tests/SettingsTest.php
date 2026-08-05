@@ -322,6 +322,22 @@ class SettingsTest extends WP_UnitTestCase {
 		$this->assertTrue( $config['enabled'] );
 		$this->assertSame( [ 'administrator' ], $config['roles'] );
 		$this->assertSame( [], $config['caps'] );
+
+		// The whole config was thrown away, which is the loudest rejection there
+		// is: whatever the admin saved for this event — including whether they
+		// wanted it watched at all — is not what the plugin is running on.
+		$this->assertSame( [ 'user_created' ], Settings::rejected() );
+	}
+
+	public function test_an_option_with_no_recipients_key_is_not_a_rejection(): void {
+		// An absent value is absent, not unreadable. Reporting it puts a "some
+		// stored settings could not be read" warning on the screen of a site
+		// where nothing is wrong, and a warning that cries wolf is one an
+		// administrator stops reading — which costs the real ones their effect.
+		update_option( Settings::OPTION, [ 'events' => [] ] );
+
+		$this->assertSame( [], Settings::rejected() );
+		$this->assertSame( [ get_option( 'admin_email' ) ], Settings::recipients() );
 	}
 
 	public function test_get_reads_recipients_stored_as_a_string_as_a_list(): void {

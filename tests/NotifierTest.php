@@ -60,6 +60,35 @@ class NotifierTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'User: jo (jo@example.com)', $this->sent[0]['message'] );
 	}
 
+	public function test_the_date_in_the_body_is_utc_whatever_the_server_timezone(): void {
+		// The line is labelled "Date (UTC)". A server-local timestamp under that
+		// label is worse than no timestamp: an incident timeline assembled from
+		// these emails is then wrong by the site's offset, and nothing in the
+		// message says so. The timezone is set explicitly and restored, because
+		// a suite that happens to run in UTC cannot tell the two apart at all.
+		$original = date_default_timezone_get();
+		date_default_timezone_set( 'Pacific/Kiritimati' );
+
+		try {
+			$before = gmdate( 'Y-m-d H:i:s' );
+			Notifier::add( $this->event( 'user_deleted' ) );
+			$after = gmdate( 'Y-m-d H:i:s' );
+			Notifier::flush();
+		} finally {
+			date_default_timezone_set( $original );
+		}
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertSame(
+			1,
+			preg_match( '/^Date \(UTC\): (.+)$/m', $this->sent[0]['message'], $matches ),
+			'the body must carry a date line'
+		);
+		// UTC+14 puts server-local time most of a day outside this window.
+		$this->assertGreaterThanOrEqual( $before, $matches[1] );
+		$this->assertLessThanOrEqual( $after, $matches[1] );
+	}
+
 	public function test_the_subject_of_a_single_event_names_that_event(): void {
 		Notifier::add( $this->event( 'role_changed' ) );
 		Notifier::flush();
@@ -225,6 +254,57 @@ class NotifierTest extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_a_role_held_before_a_no_op_re_assertion_is_still_reported(): void {
+		// Both events *end* on subscriber, so judging the group by where each
+		// event finished sees nothing happening at all and drops it. The second
+		// event's old side says the account was an administrator when the
+		// request reached it, and that is the whole of the news.
+		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'subscriber' ], [ 'subscriber' ] ) );
+		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'administrator' ], [ 'subscriber' ] ) );
+		Notifier::flush();
+
+		$this->assertCount( 1, $this->sent, 'an administrator seen on any side of any event may not be suppressed' );
+		$this->assertStringContainsString(
+			'Roles during this request: Subscriber, Administrator',
+			$this->sent[0]['message']
+		);
+	}
+
+	public function test_role_sets_that_differ_only_in_order_are_not_a_change(): void {
+		// add_role() appends and set_role() replaces, so one request reaches the
+		// buffer holding the same two roles in either order. A role set is
+		// unordered, and reporting [Editor, Administrator] -> [Administrator,
+		// Editor] as a change is an alert about nothing.
+		Notifier::add( new Event(
+			'role_changed',
+			5,
+			'jo',
+			'jo@example.com',
+			[ 'editor', 'administrator' ],
+			[ 'administrator', 'editor' ]
+		) );
+		Notifier::flush();
+
+		$this->assertSame( [], $this->sent );
+	}
+
+	public function test_a_role_repeated_in_a_set_is_not_a_change(): void {
+		// WP_User::add_role() appends the slug without checking whether the user
+		// already holds it, so a stored capability list can carry the same role
+		// twice. One editor and two editors are the same account.
+		Notifier::add( new Event(
+			'role_changed',
+			5,
+			'jo',
+			'jo@example.com',
+			[ 'editor', 'editor' ],
+			[ 'editor' ]
+		) );
+		Notifier::flush();
+
+		$this->assertSame( [], $this->sent );
+	}
+
 	public function test_a_role_event_that_changed_nothing_at_all_is_not_reported(): void {
 		// set_role() with the role the user already has, or any other caller
 		// that fires set_user_role without moving anything. The account was
@@ -365,6 +445,26 @@ class NotifierTest extends WP_UnitTestCase {
 		Notifier::withdraw( $provisional );
 
 		$this->assertSame( [ $first, $last ], Notifier::buffered() );
+	}
+
+	public function test_withdrawing_takes_back_one_event_and_not_its_twin(): void {
+		// The same user promoted the same way twice in one request buffers two
+		// events equal in every field, right down to the second they were
+		// stamped with. Superseding the later one may not take the earlier one
+		// with it: a promotion that really happened would vanish from the digest
+		// because a second, identical-looking one was withdrawn afterwards.
+		// The timestamp is pinned so the two are genuinely equal by value and
+		// only identity can tell them apart.
+		$earlier = new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'subscriber' ], [ 'administrator' ], 0, '2026-01-01 00:00:00', '', '' );
+		$later   = new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'subscriber' ], [ 'administrator' ], 0, '2026-01-01 00:00:00', '', '' );
+
+		$this->assertEquals( $earlier, $later, 'precondition: the two events must be indistinguishable by value' );
+
+		Notifier::add( $earlier );
+		Notifier::add( $later );
+		Notifier::withdraw( $later );
+
+		$this->assertSame( [ $earlier ], Notifier::buffered() );
 	}
 
 	public function test_withdrawing_an_event_that_was_never_buffered_changes_nothing(): void {

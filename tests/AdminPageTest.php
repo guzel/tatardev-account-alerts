@@ -63,6 +63,81 @@ class AdminPageTest extends WP_UnitTestCase {
 		$this->assertContains( Admin_Page::MENU_SLUG, $slugs );
 	}
 
+	public function test_the_settings_screen_is_wired_up_at_load(): void {
+		// register() runs once at bootstrap, and nothing else in this file goes
+		// through it: every test calls add_menu(), render() or handle_save()
+		// directly. Dropping the call from user-watch.php therefore left the
+		// whole suite green while the menu entry never appeared and every save
+		// 404ed, because admin-post.php has no listener to dispatch to.
+		$this->assertSame(
+			10,
+			has_action( 'admin_menu', [ Admin_Page::class, 'add_menu' ] ),
+			'the settings screen must be registered on admin_menu'
+		);
+		$this->assertSame(
+			10,
+			has_action( 'admin_post_user_watch_save', [ Admin_Page::class, 'handle_save' ] ),
+			'the save endpoint must be registered on admin_post'
+		);
+	}
+
+	/**
+	 * Every submenu slug registered for the current user, under any parent.
+	 *
+	 * Which parent an entry lands under is not fixed: add_submenu_page()
+	 * rewrites `users.php` to `profile.php` for anyone who cannot list users
+	 * (wp-admin/includes/plugin.php:1493, via $_wp_real_parent_file). Looking
+	 * only under `users.php` therefore finds nothing for a subscriber whether
+	 * the entry was registered or not, which is a test that cannot fail.
+	 *
+	 * @return string[]
+	 */
+	private function registered_submenu_slugs(): array {
+		global $submenu;
+
+		$slugs = [];
+		foreach ( (array) $submenu as $entries ) {
+			$slugs = array_merge( $slugs, array_column( $entries, 2 ) );
+		}
+
+		return $slugs;
+	}
+
+	public function test_the_menu_entry_is_not_registered_for_a_user_without_the_capability(): void {
+		// add_submenu_page() refuses outright for a user who cannot satisfy the
+		// capability (wp-admin/includes/plugin.php:1497), so what the entry
+		// demands is observable here rather than only at render time. Widening
+		// it to `read` puts a settings screen that governs security alerting in
+		// front of every subscriber on the site.
+		//
+		// The administrator run is the control: without it a helper that looked
+		// in the wrong place, or an add_menu() that registered nothing at all,
+		// would read as a capability being enforced.
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
+
+		global $submenu;
+
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$submenu = [];
+		Admin_Page::add_menu();
+
+		$this->assertContains(
+			Admin_Page::MENU_SLUG,
+			$this->registered_submenu_slugs(),
+			'precondition: an administrator must be offered the settings screen'
+		);
+
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'subscriber' ] ) );
+		$submenu = [];
+		Admin_Page::add_menu();
+
+		$this->assertNotContains(
+			Admin_Page::MENU_SLUG,
+			$this->registered_submenu_slugs(),
+			'a subscriber may not be offered the settings screen'
+		);
+	}
+
 	public function test_render_requires_the_capability(): void {
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'subscriber' ] ) );
 
@@ -178,6 +253,127 @@ class AdminPageTest extends WP_UnitTestCase {
 		] );
 
 		$this->assertStringNotContainsString( 'notice notice-warning', $html );
+	}
+
+	/**
+	 * A payload that breaks out of an HTML attribute if it is written raw and
+	 * is inert once escaped. Kept in one place so every escaping test agrees on
+	 * what "escaped" means.
+	 */
+	private const HOSTILE = '"><script>alert(1)</script>';
+
+	/**
+	 * Asserts that a value which reached the page unescaped would have closed
+	 * the attribute it sits in.
+	 *
+	 * Checking only that the raw payload is absent passes for a page that drops
+	 * the value altogether, so the escaped form has to be there as well.
+	 */
+	private function assertHostileValueIsInert( string $html ): void {
+		$this->assertStringNotContainsString(
+			self::HOSTILE,
+			$html,
+			'a stored value must not reach the page able to close its attribute'
+		);
+		$this->assertStringContainsString(
+			esc_attr( self::HOSTILE ),
+			$html,
+			'the value must still be shown, escaped, so the admin can see and correct it'
+		);
+	}
+
+	public function test_render_escapes_a_hostile_stored_capability(): void {
+		// A list of non-empty strings is exactly what a sound `caps` looks like,
+		// so this is stored, trusted and echoed back. `wp option patch`, a
+		// migration or any plugin with database access can put it there, and it
+		// then runs in the session of the next administrator to open the screen
+		// — which is a privilege escalation, not a display bug.
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		update_option( Settings::OPTION, [
+			'recipients' => [ 'a@example.com' ],
+			'events'     => [
+				'user_created' => [
+					'enabled' => true,
+					'roles'   => [ 'administrator' ],
+					'caps'    => [ self::HOSTILE ],
+				],
+			],
+		] );
+
+		ob_start();
+		Admin_Page::render();
+		$html = ob_get_clean();
+
+		$this->assertStringNotContainsString( 'notice notice-warning', $html, 'precondition: this value must be stored and trusted, not rejected' );
+		$this->assertHostileValueIsInert( $html );
+	}
+
+	public function test_render_escapes_a_hostile_role_slug_registered_by_another_plugin(): void {
+		// The role list on this screen is whatever wp_roles() holds, which is
+		// every role any other plugin has registered. The slug goes into a
+		// checkbox value, and nothing in this plugin ever validated it.
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		add_role( self::HOSTILE, 'Hostile' );
+
+		try {
+			ob_start();
+			Admin_Page::render();
+			$html = ob_get_clean();
+		} finally {
+			remove_role( self::HOSTILE );
+		}
+
+		$this->assertHostileValueIsInert( $html );
+	}
+
+	public function test_render_escapes_a_hostile_role_name_registered_by_another_plugin(): void {
+		// A role has a slug and a display name, and the screen prints both. The
+		// name is the one an unescaped payload gets to be markup in rather than
+		// merely breaking out of an attribute, and it is set by whoever called
+		// add_role() — every membership, shop and LMS plugin on the site.
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		add_role( 'uw_hostile_name', self::HOSTILE );
+
+		try {
+			ob_start();
+			Admin_Page::render();
+			$html = ob_get_clean();
+		} finally {
+			remove_role( 'uw_hostile_name' );
+		}
+
+		$this->assertHostileValueIsInert( $html );
+	}
+
+	public function test_render_escapes_a_hostile_stored_recipient(): void {
+		// Recipients are deliberately kept exactly as stored so the field
+		// round-trips an address is_email() would refuse — which means whatever
+		// is in the option reaches the attribute unfiltered.
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		update_option( Settings::OPTION, [
+			'recipients' => [ self::HOSTILE ],
+			'events'     => [],
+		] );
+
+		ob_start();
+		Admin_Page::render();
+		$html = ob_get_clean();
+
+		$this->assertHostileValueIsInert( $html );
+	}
+
+	public function test_save_stores_a_recipient_exactly_as_it_was_typed(): void {
+		// $_POST reaches every admin-post handler slashed, because WordPress
+		// re-applies magic quotes to the superglobals on load
+		// (wp-includes/load.php, wp_magic_quotes()). Without wp_unslash() the
+		// backslashes are stored, is_email() then refuses the address, and the
+		// save silently falls back to admin_email behind a "Settings saved."
+		Admin_Page::persist( [
+			'recipients' => addslashes( "o'brien@example.com" ),
+			'events'     => [],
+		] );
+
+		$this->assertSame( [ "o'brien@example.com" ], get_option( Settings::OPTION )['recipients'] );
 	}
 
 	public function test_save_persists_sanitized_settings(): void {
