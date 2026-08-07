@@ -122,7 +122,7 @@ class Admin_Page {
 		}
 
 		$labels = Settings::events() + Settings::core_emails()
-			+ [ 'suppress' => __( 'WordPress’s own emails', 'user-watch' ) ];
+			+ [ 'suppress' => __( "WordPress's own emails", 'user-watch' ) ];
 		$names  = [];
 
 		foreach ( $rejected as $key ) {
@@ -141,6 +141,32 @@ class Admin_Page {
 		);
 	}
 
+	/**
+	 * Reports the outcome of a test email, when the page was reached by way of one.
+	 */
+	private static function render_test_email_notice(): void {
+		if ( ! isset( $_GET['test_email'] ) ) {
+			return;
+		}
+
+		if ( 'sent' === $_GET['test_email'] ) {
+			printf(
+				'<div class="notice notice-success is-dismissible"><p>%s</p></div>',
+				esc_html( sprintf(
+					/* translators: %s: comma-separated list of email addresses the test email was sent to. */
+					__( 'Test email sent to: %s', 'user-watch' ),
+					implode( ', ', Settings::recipients() )
+				) )
+			);
+			return;
+		}
+
+		printf(
+			'<div class="notice notice-error is-dismissible"><p>%s</p></div>',
+			esc_html__( "Test email could not be sent. Check your site's email configuration.", 'user-watch' )
+		);
+	}
+
 	public static function render(): void {
 		if ( ! current_user_can( self::CAPABILITY ) ) {
 			wp_die( esc_html__( 'You do not have permission to view this page.', 'user-watch' ) );
@@ -156,6 +182,8 @@ class Admin_Page {
 			echo '<div class="notice notice-success is-dismissible"><p>'
 				. esc_html__( 'Settings saved.', 'user-watch' ) . '</p></div>';
 		}
+
+		self::render_test_email_notice();
 
 		self::render_rejection_notice();
 
@@ -210,7 +238,7 @@ class Admin_Page {
 			echo '</div>';
 		}
 
-		echo '<h2>' . esc_html__( 'WordPress’s own emails', 'user-watch' ) . '</h2>';
+		echo '<h2>' . esc_html__( "WordPress's own emails", 'user-watch' ) . '</h2>';
 		echo '<p class="description">'
 			. esc_html__( 'Registering an account makes WordPress send messages of its own, separately from the notifications above.', 'user-watch' )
 			. '</p>';

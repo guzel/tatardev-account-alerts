@@ -585,6 +585,35 @@ class AdminPageTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'test_email=sent', $this->redirected_to );
 	}
 
+	public function test_render_shows_a_success_notice_for_test_email_sent(): void {
+		$_GET['test_email'] = 'sent';
+
+		$html = $this->render_with( [ 'recipients' => 'watch@example.com', 'events' => [] ] );
+
+		$this->assertMatchesRegularExpression(
+			'/class="notice notice-success is-dismissible"><p>[^<]*watch@example\.com[^<]*<\/p>/',
+			$html
+		);
+	}
+
+	public function test_render_shows_an_error_notice_for_test_email_failed(): void {
+		$_GET['test_email'] = 'failed';
+
+		$html = $this->render_with( [ 'recipients' => 'watch@example.com', 'events' => [] ] );
+
+		$this->assertMatchesRegularExpression(
+			'/class="notice notice-error is-dismissible"><p>[^<]*<\/p>/',
+			$html
+		);
+	}
+
+	public function test_render_shows_no_test_email_notice_by_default(): void {
+		$html = $this->render_with( [ 'recipients' => 'watch@example.com', 'events' => [] ] );
+
+		$this->assertStringNotContainsString( 'Test email sent to', $html );
+		$this->assertStringNotContainsString( 'Test email could not be sent', $html );
+	}
+
 	public function test_save_refuses_an_invalid_nonce_and_stores_nothing(): void {
 		// A logged-in administrator following a forged link from elsewhere.
 		// Without the nonce check this saves whatever the link carried, and
