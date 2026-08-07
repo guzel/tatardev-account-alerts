@@ -531,6 +531,60 @@ class AdminPageTest extends WP_UnitTestCase {
 		$this->assertFalse( Admin_Page::send_test_email() );
 	}
 
+	public function test_handle_send_test_requires_the_capability(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'subscriber' ] ) );
+
+		$this->expectException( WPDieException::class );
+		Admin_Page::handle_send_test();
+	}
+
+	public function test_handle_send_test_refuses_an_invalid_nonce_and_sends_nothing(): void {
+		// A logged-in administrator following a forged link from elsewhere.
+		// Without the nonce check this would send a test email on command from
+		// any page that can get an admin's browser to load this URL.
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		Admin_Page::persist( [ 'recipients' => 'watch@example.com', 'events' => [] ] );
+		$this->intercept_redirect();
+
+		$sent = [];
+		add_filter( 'pre_wp_mail', function ( $short_circuit, $atts ) use ( &$sent ) {
+			unset( $short_circuit );
+			$sent[] = $atts;
+			return true;
+		}, 10, 2 );
+
+		$_POST = $_REQUEST = [ '_wpnonce' => 'not-a-valid-nonce' ];
+
+		try {
+			Admin_Page::handle_send_test();
+			$this->fail( 'handle_send_test() must refuse a request with an invalid nonce.' );
+		} catch ( WPDieException $e ) {
+			unset( $e );
+		}
+
+		$this->assertSame( [], $sent, 'a forged test-send request must not send mail' );
+	}
+
+	public function test_handle_send_test_redirects_reporting_the_outcome(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		Admin_Page::persist( [ 'recipients' => 'watch@example.com', 'events' => [] ] );
+		$this->intercept_redirect();
+
+		add_filter( 'pre_wp_mail', '__return_true' );
+
+		$_POST = $_REQUEST = [ '_wpnonce' => wp_create_nonce( Admin_Page::TEST_NONCE ) ];
+
+		try {
+			Admin_Page::handle_send_test();
+			$this->fail( 'handle_send_test() must redirect once it has sent.' );
+		} catch ( UserWatchRedirected $e ) {
+			unset( $e );
+		}
+
+		$this->assertStringContainsString( 'page=' . Admin_Page::MENU_SLUG, $this->redirected_to );
+		$this->assertStringContainsString( 'test_email=sent', $this->redirected_to );
+	}
+
 	public function test_save_refuses_an_invalid_nonce_and_stores_nothing(): void {
 		// A logged-in administrator following a forged link from elsewhere.
 		// Without the nonce check this saves whatever the link carried, and

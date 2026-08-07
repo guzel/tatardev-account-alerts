@@ -9,10 +9,12 @@ class Admin_Page {
 	const CAPABILITY = 'manage_options';
 	const MENU_SLUG  = 'user-watch';
 	const NONCE      = 'user_watch_save';
+	const TEST_NONCE = 'user_watch_send_test';
 
 	public static function register(): void {
 		add_action( 'admin_menu', [ __CLASS__, 'add_menu' ] );
 		add_action( 'admin_post_user_watch_save', [ __CLASS__, 'handle_save' ] );
+		add_action( 'admin_post_user_watch_send_test', [ __CLASS__, 'handle_send_test' ] );
 	}
 
 	public static function add_menu(): void {
@@ -36,6 +38,22 @@ class Admin_Page {
 
 		wp_safe_redirect( add_query_arg(
 			[ 'page' => self::MENU_SLUG, 'updated' => '1' ],
+			admin_url( 'users.php' )
+		) );
+		exit;
+	}
+
+	public static function handle_send_test(): void {
+		if ( ! current_user_can( self::CAPABILITY ) ) {
+			wp_die( esc_html__( 'You do not have permission to do this.', 'user-watch' ) );
+		}
+
+		check_admin_referer( self::TEST_NONCE );
+
+		$sent = self::send_test_email();
+
+		wp_safe_redirect( add_query_arg(
+			[ 'page' => self::MENU_SLUG, 'test_email' => $sent ? 'sent' : 'failed' ],
 			admin_url( 'users.php' )
 		) );
 		exit;
