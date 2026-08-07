@@ -614,6 +614,18 @@ class AdminPageTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'Test email could not be sent', $html );
 	}
 
+	public function test_render_shows_the_test_email_button(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+
+		ob_start();
+		Admin_Page::render();
+		$html = ob_get_clean();
+
+		$this->assertStringContainsString( 'name="action" value="user_watch_send_test"', $html );
+		$this->assertStringContainsString( wp_create_nonce( Admin_Page::TEST_NONCE ), $html );
+		$this->assertStringContainsString( 'Send test email', $html );
+	}
+
 	public function test_save_refuses_an_invalid_nonce_and_stores_nothing(): void {
 		// A logged-in administrator following a forged link from elsewhere.
 		// Without the nonce check this saves whatever the link carried, and

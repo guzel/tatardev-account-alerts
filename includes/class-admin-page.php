@@ -200,6 +200,12 @@ class Admin_Page {
 			. esc_html__( 'One or more email addresses, separated by commas.', 'user-watch' )
 			. '</p>';
 
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		echo '<input type="hidden" name="action" value="user_watch_send_test" />';
+		wp_nonce_field( self::TEST_NONCE );
+		submit_button( __( 'Send test email', 'user-watch' ), 'secondary', 'submit', false );
+		echo '</form>';
+
 		echo '<h2>' . esc_html__( 'Events', 'user-watch' ) . '</h2>';
 		echo '<p class="description">'
 			. esc_html__( 'For each event, choose which users it applies to. Leaving both the roles and the capabilities empty watches every user.', 'user-watch' )
