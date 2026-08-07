@@ -480,6 +480,57 @@ class AdminPageTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'updated=1', $this->redirected_to );
 	}
 
+	public function test_send_test_email_sends_to_configured_recipients(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		Admin_Page::persist( [ 'recipients' => 'one@example.com, two@example.com', 'events' => [] ] );
+
+		$sent = [];
+		add_filter( 'pre_wp_mail', function ( $short_circuit, $atts ) use ( &$sent ) {
+			unset( $short_circuit );
+			$sent[] = $atts;
+			return true;
+		}, 10, 2 );
+
+		Admin_Page::send_test_email();
+
+		$this->assertCount( 1, $sent );
+		$this->assertSame( [ 'one@example.com', 'two@example.com' ], $sent[0]['to'] );
+	}
+
+	public function test_send_test_email_names_the_current_user_and_returns_true(): void {
+		wp_set_current_user( self::factory()->user->create( [
+			'role'       => 'administrator',
+			'user_login' => 'admin_jane',
+			'user_email' => 'jane@example.com',
+		] ) );
+		Admin_Page::persist( [ 'recipients' => 'watch@example.com', 'events' => [] ] );
+
+		$sent = [];
+		add_filter( 'pre_wp_mail', function ( $short_circuit, $atts ) use ( &$sent ) {
+			unset( $short_circuit );
+			$sent[] = $atts;
+			return true;
+		}, 10, 2 );
+
+		$result = Admin_Page::send_test_email();
+
+		$this->assertTrue( $result );
+		$this->assertStringContainsString( 'admin_jane', $sent[0]['message'] );
+		$this->assertStringContainsString( 'jane@example.com', $sent[0]['message'] );
+	}
+
+	public function test_send_test_email_returns_false_when_wp_mail_fails(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		Admin_Page::persist( [ 'recipients' => 'watch@example.com', 'events' => [] ] );
+
+		add_filter( 'pre_wp_mail', function ( $short_circuit, $atts ) {
+			unset( $short_circuit, $atts );
+			return false;
+		}, 10, 2 );
+
+		$this->assertFalse( Admin_Page::send_test_email() );
+	}
+
 	public function test_save_refuses_an_invalid_nonce_and_stores_nothing(): void {
 		// A logged-in administrator following a forged link from elsewhere.
 		// Without the nonce check this saves whatever the link carried, and

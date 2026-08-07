@@ -62,6 +62,32 @@ class Admin_Page {
 	}
 
 	/**
+	 * Composes and sends the test email to the currently saved recipients.
+	 *
+	 * Kept separate from handle_send_test() so it can be tested without the
+	 * exit that follows the redirect — the same reason persist() is kept
+	 * apart from handle_save().
+	 */
+	public static function send_test_email(): bool {
+		$recipients = Settings::recipients();
+		if ( ! $recipients ) {
+			return false;
+		}
+
+		$user = wp_get_current_user();
+
+		$message = sprintf(
+			/* translators: %1$s: user login of whoever clicked the button. %2$s: their email address. %3$s: UTC timestamp. */
+			__( "This is a test email from User Watch. If you received it, email delivery for these notifications is working.\n\nSent by: %1\$s (%2\$s)\nDate (UTC): %3\$s", 'user-watch' ),
+			$user->user_login,
+			$user->user_email,
+			gmdate( 'Y-m-d H:i:s' )
+		);
+
+		return wp_mail( $recipients, __( '[User Watch] Test email', 'user-watch' ), $message );
+	}
+
+	/**
 	 * Says so when Settings::get() had to throw a stored value away.
 	 *
 	 * Without this the screen is actively misleading: the fields show the
