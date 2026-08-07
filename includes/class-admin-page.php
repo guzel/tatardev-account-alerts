@@ -122,7 +122,7 @@ class Admin_Page {
 		}
 
 		$labels = Settings::events() + Settings::core_emails()
-			+ [ 'suppress' => __( "WordPress's own emails", 'user-watch' ) ];
+			+ [ 'suppress' => __( 'WordPress’s own emails', 'user-watch' ) ];
 		$names  = [];
 
 		foreach ( $rejected as $key ) {
@@ -163,7 +163,7 @@ class Admin_Page {
 
 		printf(
 			'<div class="notice notice-error is-dismissible"><p>%s</p></div>',
-			esc_html__( "Test email could not be sent. Check your site's email configuration.", 'user-watch' )
+			esc_html__( 'Test email could not be sent. Check your site’s email configuration.', 'user-watch' )
 		);
 	}
 
@@ -238,7 +238,7 @@ class Admin_Page {
 			echo '</div>';
 		}
 
-		echo '<h2>' . esc_html__( "WordPress's own emails", 'user-watch' ) . '</h2>';
+		echo '<h2>' . esc_html__( 'WordPress’s own emails', 'user-watch' ) . '</h2>';
 		echo '<p class="description">'
 			. esc_html__( 'Registering an account makes WordPress send messages of its own, separately from the notifications above.', 'user-watch' )
 			. '</p>';
