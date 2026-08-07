@@ -624,6 +624,11 @@ class AdminPageTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'name="action" value="user_watch_send_test"', $html );
 		$this->assertStringContainsString( wp_create_nonce( Admin_Page::TEST_NONCE ), $html );
 		$this->assertStringContainsString( 'Send test email', $html );
+		$this->assertGreaterThan(
+			strpos( $html, 'Save settings' ),
+			strpos( $html, 'name="action" value="user_watch_send_test"' ),
+			'the test-send form must not be nested inside the main settings form'
+		);
 	}
 
 	public function test_save_refuses_an_invalid_nonce_and_stores_nothing(): void {
