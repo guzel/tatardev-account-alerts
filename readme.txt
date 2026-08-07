@@ -30,6 +30,10 @@ Role changes are caught however they are made: by replacing a user's role from
 the Users screen, and equally by code that adds a second role to a user or
 takes one away without touching the rest.
 
+A "Send test email" button on the settings screen sends a one-off message to
+the configured recipients, so you can confirm delivery works before relying
+on it.
+
 When several matching events happen in one request — a bulk role change, for
 example — you receive a single digest rather than one email per user.
 

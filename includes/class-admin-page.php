@@ -274,10 +274,15 @@ class Admin_Page {
 		submit_button( __( 'Save settings', 'user-watch' ) );
 		echo '</form>';
 
+		echo '<h2>' . esc_html__( 'Test email', 'user-watch' ) . '</h2>';
+		echo '<p class="description">' 
+			. esc_html__( 'Sends a test message to the saved recipients above. Save your changes first if you have edited that field.', 'user-watch' )
+			. '</p>';
+
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 		echo '<input type="hidden" name="action" value="user_watch_send_test" />';
 		wp_nonce_field( self::TEST_NONCE );
-		submit_button( __( 'Send test email', 'user-watch' ), 'secondary', 'submit', false );
+		submit_button( __( 'Send test email', 'user-watch' ), 'secondary', 'user_watch_send_test', false );
 		echo '</form>';
 
 		echo '</div>';

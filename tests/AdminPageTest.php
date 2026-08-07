@@ -624,9 +624,9 @@ class AdminPageTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'name="action" value="user_watch_send_test"', $html );
 		$this->assertStringContainsString( wp_create_nonce( Admin_Page::TEST_NONCE ), $html );
 		$this->assertStringContainsString( 'Send test email', $html );
-		$this->assertGreaterThan(
-			strpos( $html, 'Save settings' ),
+		$this->assertLessThan(
 			strpos( $html, 'name="action" value="user_watch_send_test"' ),
+			strpos( $html, '</form>' ),
 			'the test-send form must not be nested inside the main settings form'
 		);
 	}
