@@ -15,6 +15,7 @@ class Settings {
 		return [
 			'user_created'     => __( 'User account created', 'user-watch' ),
 			'password_changed' => __( 'Password changed', 'user-watch' ),
+			'email_changed'    => __( 'Email address changed', 'user-watch' ),
 			'role_changed'     => __( 'Role changed', 'user-watch' ),
 			'user_deleted'     => __( 'User account deleted', 'user-watch' ),
 		];

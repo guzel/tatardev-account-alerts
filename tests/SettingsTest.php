@@ -9,9 +9,9 @@ class SettingsTest extends WP_UnitTestCase {
 		parent::tear_down();
 	}
 
-	public function test_catalog_has_exactly_the_four_events(): void {
+	public function test_catalog_has_exactly_the_five_events(): void {
 		$this->assertSame(
-			[ 'user_created', 'password_changed', 'role_changed', 'user_deleted' ],
+			[ 'user_created', 'password_changed', 'email_changed', 'role_changed', 'user_deleted' ],
 			array_keys( Settings::events() )
 		);
 	}
