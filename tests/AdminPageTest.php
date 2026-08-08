@@ -531,6 +531,21 @@ class AdminPageTest extends WP_UnitTestCase {
 		$this->assertFalse( Admin_Page::send_test_email() );
 	}
 
+	public function test_send_test_email_returns_false_when_there_are_no_recipients(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		add_filter( 'pre_option_admin_email', '__return_empty_string' );
+
+		$sent = [];
+		add_filter( 'pre_wp_mail', function ( $short_circuit, $atts ) use ( &$sent ) {
+			unset( $short_circuit );
+			$sent[] = $atts;
+			return true;
+		}, 10, 2 );
+
+		$this->assertFalse( Admin_Page::send_test_email() );
+		$this->assertSame( [], $sent, 'wp_mail() must never be called with no recipients' );
+	}
+
 	public function test_handle_send_test_requires_the_capability(): void {
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'subscriber' ] ) );
 

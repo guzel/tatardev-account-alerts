@@ -148,7 +148,7 @@ class Admin_Page {
 		if ( ! isset( $_GET['test_email'] ) ) {
 			return;
 		}
-
+		
 		if ( 'sent' === $_GET['test_email'] ) {
 			printf(
 				'<div class="notice notice-success is-dismissible"><p>%s</p></div>',
@@ -158,13 +158,14 @@ class Admin_Page {
 					implode( ', ', Settings::recipients() )
 				) )
 			);
-			return;
+		} elseif ( 'failed' === $_GET['test_email'] ) {
+			printf(
+				'<div class="notice notice-error is-dismissible"><p>%s</p></div>',
+				esc_html__( 'Test email could not be sent. Check your site’s email configuration.', 'user-watch' )
+			);
 		}
-
-		printf(
-			'<div class="notice notice-error is-dismissible"><p>%s</p></div>',
-			esc_html__( 'Test email could not be sent. Check your site’s email configuration.', 'user-watch' )
-		);
+		
+		return;
 	}
 
 	public static function render(): void {
