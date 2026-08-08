@@ -177,6 +177,35 @@ class NotifierTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'Editor', $this->sent[0]['message'] );
 	}
 
+	public function test_single_email_changed_event_shows_previous_and_new_email(): void {
+		Notifier::add( new Event(
+			'email_changed', 5, 'jo', 'new@example.com', [ 'administrator' ], [ 'administrator' ],
+			null, null, null, null, null, false, 'old@example.com'
+		) );
+		Notifier::flush();
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertStringContainsString( 'Previous email: old@example.com', $this->sent[0]['message'] );
+		$this->assertStringContainsString( 'New email: new@example.com', $this->sent[0]['message'] );
+	}
+
+	public function test_two_email_changes_report_the_span_of_the_whole_request(): void {
+		Notifier::add( new Event(
+			'email_changed', 5, 'jo', 'middle@example.com', [ 'administrator' ], [ 'administrator' ],
+			null, null, null, null, null, false, 'first@example.com'
+		) );
+		Notifier::add( new Event(
+			'email_changed', 5, 'jo', 'last@example.com', [ 'administrator' ], [ 'administrator' ],
+			null, null, null, null, null, false, 'middle@example.com'
+		) );
+		Notifier::flush();
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertStringContainsString( 'Previous email: first@example.com', $this->sent[0]['message'] );
+		$this->assertStringContainsString( 'New email: last@example.com', $this->sent[0]['message'] );
+		$this->assertStringNotContainsString( 'middle@example.com', $this->sent[0]['message'] );
+	}
+
 	public function test_a_role_change_that_ends_where_it_started_is_not_reported_as_a_demotion(): void {
 		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'administrator' ], [ 'editor' ] ) );
 		Notifier::add( new Event( 'role_changed', 5, 'jo', 'jo@example.com', [ 'editor' ], [ 'administrator' ] ) );

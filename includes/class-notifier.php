@@ -291,6 +291,11 @@ class Notifier {
 	 * transition alone would name a role the user does not have and hide the
 	 * escalation behind it.
 	 *
+	 * An email change is the same kind of exception, for the same reason: its
+	 * previous address has to come from the first event too, or a request that
+	 * changes the email twice reports only the most recent hop instead of the
+	 * whole story.
+	 *
 	 * Two ends are not always enough, though. Filtering happened per raw event,
 	 * before anything was folded, so an event can be in the buffer because it
 	 * named administrator and still have administrator on neither end — grant
@@ -320,7 +325,9 @@ class Notifier {
 			$last->occurred_at,
 			$last->actor_login,
 			$last->actor_email,
-			$spanned
+			$spanned,
+			false,
+			'email_changed' === $last->slug ? $first->old_email : ''
 		);
 	}
 
@@ -376,6 +383,11 @@ class Notifier {
 				__( 'Role: %s', 'user-watch' ),
 				self::role_labels( $event->relevant_roles() )
 			);
+		}
+
+		if ( 'email_changed' === $event->slug ) {
+			$lines[] = sprintf( __( 'Previous email: %s', 'user-watch' ), $event->old_email );
+			$lines[] = sprintf( __( 'New email: %s', 'user-watch' ), $event->user_email );
 		}
 
 		$lines[] = sprintf( __( 'Changed by: %s', 'user-watch' ), self::actor_label( $event ) );
