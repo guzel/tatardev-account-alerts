@@ -18,6 +18,7 @@ Events:
 
 * User account created
 * Password changed, including resets started from "Lost your password?"
+* Email address changed, showing the previous and the new address
 * Role changed, showing the previous and the new role
 * User account deleted, including deletion from a network's Users screen
 
@@ -44,6 +45,14 @@ example — you receive a single digest rather than one email per user.
 No. User Watch observes WordPress action hooks, so a privilege change written
 straight to the database with an SQL client never runs PHP and is invisible to
 it.
+
+= When is an email address change reported? =
+
+When it actually takes effect, not when it is requested. Changing your own
+email address goes through a confirmation link sent to the new address first;
+the change — and this notification — only happens once that link is followed.
+An administrator changing someone else's email address takes effect
+immediately, with no confirmation step.
 
 = Are capabilities granted with add_cap() reported? =
 

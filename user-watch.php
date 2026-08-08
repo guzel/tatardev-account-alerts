@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: User Watch
- * Description: Sends configurable email notifications when user accounts are created, have passwords changed, have roles changed, or are deleted.
+ * Description: Sends configurable email notifications when user accounts are created, have passwords changed, have email addresses changed, have roles changed, or are deleted.
  * Version: 0.1.0
  * Requires PHP: 8.0
  * Requires at least: 6.2
