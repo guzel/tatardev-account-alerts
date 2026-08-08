@@ -16,6 +16,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 			'events'     => [
 				'user_created'     => [ 'enabled' => '1', 'roles' => [], 'caps' => '' ],
 				'password_changed' => [ 'enabled' => '1', 'roles' => [], 'caps' => '' ],
+				'email_changed'    => [ 'enabled' => '1', 'roles' => [], 'caps' => '' ],
 				'role_changed'     => [ 'enabled' => '1', 'roles' => [], 'caps' => '' ],
 				'user_deleted'     => [ 'enabled' => '1', 'roles' => [], 'caps' => '' ],
 			],
@@ -508,6 +509,70 @@ class EventCaptureTest extends WP_UnitTestCase {
 		wp_update_user( [ 'ID' => $user_id, 'display_name' => 'Renamed' ] );
 
 		$this->assertNotContains( 'password_changed', $this->buffered_slugs() );
+	}
+
+	public function test_changing_the_email_through_wp_update_user_captures_both_addresses(): void {
+		$user_id = self::factory()->user->create( [ 'role' => 'editor', 'user_email' => 'old@example.com' ] );
+		Notifier::reset();
+		Hooks::reset();
+
+		wp_update_user( [ 'ID' => $user_id, 'user_email' => 'new@example.com' ] );
+
+		$events = array_values( array_filter(
+			Notifier::buffered(),
+			fn( $e ) => 'email_changed' === $e->slug
+		) );
+
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'old@example.com', $events[0]->old_email );
+		$this->assertSame( 'new@example.com', $events[0]->user_email );
+	}
+
+	public function test_a_profile_save_that_does_not_touch_the_email_is_not_an_email_change(): void {
+		$user_id = self::factory()->user->create( [ 'role' => 'editor' ] );
+		Notifier::reset();
+		Hooks::reset();
+
+		wp_update_user( [ 'ID' => $user_id, 'display_name' => 'Renamed' ] );
+
+		$this->assertNotContains( 'email_changed', $this->buffered_slugs() );
+	}
+
+	public function test_changing_both_password_and_email_in_one_call_captures_both_events(): void {
+		$user_id = self::factory()->user->create( [ 'role' => 'editor', 'user_email' => 'old@example.com' ] );
+		Notifier::reset();
+		Hooks::reset();
+
+		wp_update_user( [
+			'ID'         => $user_id,
+			'user_pass'  => 'a-brand-new-password',
+			'user_email' => 'new@example.com',
+		] );
+
+		$slugs = $this->buffered_slugs();
+		$this->assertContains( 'password_changed', $slugs );
+		$this->assertContains( 'email_changed', $slugs );
+	}
+
+	public function test_an_email_change_for_a_user_created_this_request_is_not_suppressed(): void {
+		// password_changed and role_changed are suppressed for a user created
+		// this request because core's own wp_insert_user() fires their
+		// underlying hooks as an intrinsic part of creation. profile_update
+		// never fires during creation at all, so an email change made in a
+		// separate, later call within the same request is a genuine,
+		// independent change and must not be swept up by that suppression.
+		// No reset() here on purpose: creation and the follow-up update must
+		// share one request's buffer, which is the scenario being tested.
+		$user_id = wp_insert_user( [
+			'user_login' => 'freshuser',
+			'user_pass'  => 'initial-pass',
+			'user_email' => 'freshuser@example.com',
+			'role'       => 'subscriber',
+		] );
+
+		wp_update_user( [ 'ID' => $user_id, 'user_email' => 'changed@example.com' ] );
+
+		$this->assertContains( 'email_changed', $this->reported_slugs() );
 	}
 
 	public function test_a_password_reset_is_captured(): void {

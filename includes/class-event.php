@@ -59,6 +59,11 @@ class Event {
 	 * set, is the account to believe wherever both exist.
 	 */
 	public bool $derived;
+	/**
+	 * The email address the account held before an email_changed event, and
+	 * empty for every other event type — nothing else reads it.
+	 */
+	public string $old_email;
 
 	public function __construct(
 		string $slug,
@@ -72,9 +77,11 @@ class Event {
 		?string $actor_login = null,
 		?string $actor_email = null,
 		?array $spanned_roles = null,
-		bool $derived = false
+		bool $derived = false,
+		string $old_email = ''
 	) {
-		$this->derived = $derived;
+		$this->derived   = $derived;
+		$this->old_email = $old_email;
 
 		$this->slug        = $slug;
 		$this->user_id     = $user_id;

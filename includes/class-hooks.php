@@ -372,11 +372,13 @@ class Hooks {
 			return;
 		}
 
-		if ( $old_user_data->user_pass === $user->user_pass ) {
-			return;
+		if ( $old_user_data->user_pass !== $user->user_pass ) {
+			self::record_password_change( $user );
 		}
 
-		self::record_password_change( $user );
+		if ( $old_user_data->user_email !== $user->user_email ) {
+			self::record_email_change( $user, $old_user_data->user_email );
+		}
 	}
 
 	/**
@@ -452,6 +454,24 @@ class Hooks {
 			$user->user_email,
 			$roles,
 			$roles
+		) );
+	}
+
+	/**
+	 * @param \WP_User $user
+	 */
+	private static function record_email_change( $user, string $old_email ): void {
+		$roles = (array) $user->roles;
+
+		self::consider( new Event(
+			'email_changed',
+			(int) $user->ID,
+			$user->user_login,
+			$user->user_email,
+			$roles,
+			$roles,
+			null, null, null, null, null, false,
+			$old_email
 		) );
 	}
 
