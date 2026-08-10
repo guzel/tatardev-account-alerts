@@ -349,7 +349,12 @@ class Notifier {
 
 		$lines = [
 			$label,
-			sprintf( __( 'User: %1$s (%2$s)', 'user-watch' ), $event->user_login, $event->user_email ),
+			sprintf(
+				/* translators: %1$s: the account's user login. %2$s: the account's email address. */
+				__( 'User: %1$s (%2$s)', 'user-watch' ),
+				$event->user_login,
+				$event->user_email
+			),
 		];
 
 		if ( 'role_changed' === $event->slug ) {
@@ -360,6 +365,7 @@ class Notifier {
 			// the way are the whole of the news.
 			if ( self::role_key( $event->old_roles ) === self::role_key( $event->new_roles ) ) {
 				$lines[] = sprintf(
+					/* translators: %s: every role the account held at any point during the request. */
 					__( 'Roles during this request: %s', 'user-watch' ),
 					self::role_labels( $event->spanned_roles )
 				);
@@ -370,28 +376,47 @@ class Notifier {
 				);
 			} else {
 				$lines[] = sprintf(
+					/* translators: %s: the role or roles the account held before the change. */
 					__( 'Previous role: %s', 'user-watch' ),
 					self::role_labels( $event->old_roles )
 				);
 				$lines[] = sprintf(
+					/* translators: %s: the role or roles the account holds after the change. */
 					__( 'New role: %s', 'user-watch' ),
 					self::role_labels( $event->new_roles )
 				);
 			}
 		} else {
 			$lines[] = sprintf(
+				/* translators: %s: the role or roles the account currently holds. */
 				__( 'Role: %s', 'user-watch' ),
 				self::role_labels( $event->relevant_roles() )
 			);
 		}
 
 		if ( 'email_changed' === $event->slug ) {
-			$lines[] = sprintf( __( 'Previous email: %s', 'user-watch' ), $event->old_email );
-			$lines[] = sprintf( __( 'New email: %s', 'user-watch' ), $event->user_email );
+			$lines[] = sprintf(
+				/* translators: %s: the email address before the change. */
+				__( 'Previous email: %s', 'user-watch' ),
+				$event->old_email
+			);
+			$lines[] = sprintf(
+				/* translators: %s: the email address after the change. */
+				__( 'New email: %s', 'user-watch' ),
+				$event->user_email
+			);
 		}
 
-		$lines[] = sprintf( __( 'Changed by: %s', 'user-watch' ), self::actor_label( $event ) );
-		$lines[] = sprintf( __( 'Date (UTC): %s', 'user-watch' ), $event->occurred_at );
+		$lines[] = sprintf(
+			/* translators: %s: who made the change, or that it could not be attributed to a logged-in user. */
+			__( 'Changed by: %s', 'user-watch' ),
+			self::actor_label( $event )
+		);
+		$lines[] = sprintf(
+			/* translators: %s: the UTC date and time the change occurred. */
+			__( 'Date (UTC): %s', 'user-watch' ),
+			$event->occurred_at
+		);
 
 		return implode( "\n", $lines );
 	}

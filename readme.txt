@@ -1,4 +1,6 @@
 === User Watch ===
+Contributors: mitgiselle
+Tags: security, notifications, email, users, audit-log
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 8.0

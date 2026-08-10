@@ -1,0 +1,249 @@
+# Copyright (C) 2026 
+# This file is distributed under the GPLv2 or later.
+msgid ""
+msgstr ""
+"Project-Id-Version: User Watch 0.1.0\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/user-watch\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"POT-Creation-Date: 2026-08-10T16:47:39-04:00\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"X-Generator: WP-CLI 2.12.0\n"
+"X-Domain: user-watch\n"
+
+#. Plugin Name of the plugin
+#: user-watch.php
+#: includes/class-admin-page.php:22
+#: includes/class-admin-page.php:23
+#: includes/class-admin-page.php:180
+msgid "User Watch"
+msgstr ""
+
+#. Description of the plugin
+#: user-watch.php
+msgid "Sends configurable email notifications when user accounts are created, have passwords changed, have email addresses changed, have roles changed, or are deleted."
+msgstr ""
+
+#: includes/class-admin-page.php:32
+#: includes/class-admin-page.php:48
+msgid "You do not have permission to do this."
+msgstr ""
+
+#. translators: %1$s: user login of whoever clicked the button. %2$s: their email address. %3$s: UTC timestamp.
+#: includes/class-admin-page.php:99
+#, php-format
+msgid ""
+"This is a test email from User Watch. If you received it, email delivery for these notifications is working.\n"
+"\n"
+"Sent by: %1$s (%2$s)\n"
+"Date (UTC): %3$s"
+msgstr ""
+
+#: includes/class-admin-page.php:105
+msgid "[User Watch] Test email"
+msgstr ""
+
+#: includes/class-admin-page.php:125
+#: includes/class-admin-page.php:242
+msgid "WordPress’s own emails"
+msgstr ""
+
+#: includes/class-admin-page.php:131
+#: includes/class-admin-page.php:195
+msgid "Send notifications to"
+msgstr ""
+
+#. translators: %s: comma-separated list of setting names.
+#: includes/class-admin-page.php:138
+#, php-format
+msgid "Some stored settings could not be read and have been replaced below by the plugin defaults, which are what is in force right now: %s. Check them and press Save settings to store a valid configuration."
+msgstr ""
+
+#. translators: %s: comma-separated list of email addresses the test email was sent to.
+#: includes/class-admin-page.php:157
+#, php-format
+msgid "Test email sent to: %s"
+msgstr ""
+
+#: includes/class-admin-page.php:164
+msgid "Test email could not be sent. Check your site’s email configuration."
+msgstr ""
+
+#: includes/class-admin-page.php:173
+msgid "You do not have permission to view this page."
+msgstr ""
+
+#: includes/class-admin-page.php:184
+msgid "Settings saved."
+msgstr ""
+
+#: includes/class-admin-page.php:201
+msgid "One or more email addresses, separated by commas."
+msgstr ""
+
+#: includes/class-admin-page.php:204
+msgid "Events"
+msgstr ""
+
+#: includes/class-admin-page.php:206
+msgid "For each event, choose which users it applies to. Leaving both the roles and the capabilities empty watches every user."
+msgstr ""
+
+#: includes/class-admin-page.php:221
+msgid "Only for these roles:"
+msgstr ""
+
+#: includes/class-admin-page.php:234
+msgid "…or any user with these capabilities (comma separated):"
+msgstr ""
+
+#: includes/class-admin-page.php:244
+msgid "Registering an account makes WordPress send messages of its own, separately from the notifications above."
+msgstr ""
+
+#: includes/class-admin-page.php:248
+msgid "This message carries the link the account sets its password with. Stopping it leaves a new user unable to sign in unless something else gives them one."
+msgstr ""
+
+#. translators: %s: description of one of WordPress's own emails.
+#: includes/class-admin-page.php:260
+#, php-format
+msgid "Do not send: %s"
+msgstr ""
+
+#: includes/class-admin-page.php:275
+msgid "Save settings"
+msgstr ""
+
+#: includes/class-admin-page.php:278
+msgid "Test email"
+msgstr ""
+
+#: includes/class-admin-page.php:280
+msgid "Sends a test message to the saved recipients above. Save your changes first if you have edited that field."
+msgstr ""
+
+#: includes/class-admin-page.php:286
+msgid "Send test email"
+msgstr ""
+
+#. translators: %d: number of user account events.
+#: includes/class-notifier.php:132
+#, php-format
+msgid "[User Watch] %d user account events"
+msgstr ""
+
+#: includes/class-notifier.php:136
+msgid "The following user account events occurred:"
+msgstr ""
+
+#. translators: %s: event label, e.g. "Role changed".
+#: includes/class-notifier.php:339
+#, php-format
+msgid "[User Watch] %s"
+msgstr ""
+
+#. translators: %1$s: the account's user login. %2$s: the account's email address.
+#: includes/class-notifier.php:354
+#, php-format
+msgid "User: %1$s (%2$s)"
+msgstr ""
+
+#. translators: %s: every role the account held at any point during the request.
+#: includes/class-notifier.php:369
+#, php-format
+msgid "Roles during this request: %s"
+msgstr ""
+
+#. translators: %s: the role or roles the account ended the request with.
+#: includes/class-notifier.php:374
+#, php-format
+msgid "Role at the end of the request: %s (unchanged from the start)"
+msgstr ""
+
+#. translators: %s: the role or roles the account held before the change.
+#: includes/class-notifier.php:380
+#, php-format
+msgid "Previous role: %s"
+msgstr ""
+
+#. translators: %s: the role or roles the account holds after the change.
+#: includes/class-notifier.php:385
+#, php-format
+msgid "New role: %s"
+msgstr ""
+
+#. translators: %s: the role or roles the account currently holds.
+#: includes/class-notifier.php:392
+#, php-format
+msgid "Role: %s"
+msgstr ""
+
+#. translators: %s: the email address before the change.
+#: includes/class-notifier.php:400
+#, php-format
+msgid "Previous email: %s"
+msgstr ""
+
+#. translators: %s: the email address after the change.
+#: includes/class-notifier.php:405
+#, php-format
+msgid "New email: %s"
+msgstr ""
+
+#. translators: %s: who made the change, or that it could not be attributed to a logged-in user.
+#: includes/class-notifier.php:412
+#, php-format
+msgid "Changed by: %s"
+msgstr ""
+
+#. translators: %s: the UTC date and time the change occurred.
+#: includes/class-notifier.php:417
+#, php-format
+msgid "Date (UTC): %s"
+msgstr ""
+
+#: includes/class-notifier.php:427
+msgid "None"
+msgstr ""
+
+#. translators: %d: numeric ID of the user who made the change.
+#: includes/class-notifier.php:454
+#, php-format
+msgid "user ID %d"
+msgstr ""
+
+#: includes/class-notifier.php:457
+msgid "not attributable to a logged-in user"
+msgstr ""
+
+#: includes/class-settings.php:16
+msgid "User account created"
+msgstr ""
+
+#: includes/class-settings.php:17
+msgid "Password changed"
+msgstr ""
+
+#: includes/class-settings.php:18
+msgid "Email address changed"
+msgstr ""
+
+#: includes/class-settings.php:19
+msgid "Role changed"
+msgstr ""
+
+#: includes/class-settings.php:20
+msgid "User account deleted"
+msgstr ""
+
+#: includes/class-settings.php:32
+msgid "New user registration notice, sent to the site administrator"
+msgstr ""
+
+#: includes/class-settings.php:33
+msgid "Account details, sent to the new user"
+msgstr ""
