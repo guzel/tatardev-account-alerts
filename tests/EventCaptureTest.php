@@ -453,7 +453,10 @@ class EventCaptureTest extends WP_UnitTestCase {
 	 * @return array<int,true>
 	 */
 	private function stale_cache_flags(): array {
-		return (array) ( new ReflectionProperty( Hooks::class, 'cache_is_stale' ) )->getValue();
+		$property = new ReflectionProperty( Hooks::class, 'cache_is_stale' );
+		$property->setAccessible( true );
+
+		return (array) $property->getValue();
 	}
 
 	public function test_updates_that_change_no_role_leave_nothing_behind(): void {
@@ -816,6 +819,13 @@ class EventCaptureTest extends WP_UnitTestCase {
 	}
 
 	public function test_the_password_handler_keeps_the_plaintext_out_of_a_stack_trace(): void {
+		// #[\SensitiveParameter] redaction is a PHP 8.2 runtime feature. Below
+		// that, the attribute is inert: valid syntax, present on the parameter,
+		// but the engine never wraps the argument in a SensitiveParameterValue.
+		if ( PHP_VERSION_ID < 80200 ) {
+			$this->markTestSkipped( 'SensitiveParameterValue redaction requires PHP 8.2.' );
+		}
+
 		// The plugin is handed every password the site sets. It compares one
 		// against the previous hash and discards it, but a plugin frame holding
 		// a plaintext argument does not need the plugin to do anything with it:
