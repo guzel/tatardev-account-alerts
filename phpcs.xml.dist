@@ -1,0 +1,61 @@
+<?xml version="1.0"?>
+<ruleset name="User Watch">
+	<description>Coding standards for the User Watch plugin.</description>
+
+	<file>.</file>
+	<exclude-pattern>/vendor/*</exclude-pattern>
+	<exclude-pattern>/docs/*</exclude-pattern>
+	<exclude-pattern>/languages/*</exclude-pattern>
+	<exclude-pattern>/.worktrees/*</exclude-pattern>
+
+	<!-- The wp-phpunit test harness's own bootstrap and config. Every name,
+	     global override, and unescaped CLI echo in these two files is
+	     dictated by the harness's pre-WordPress-bootstrap contract, not a
+	     choice this plugin's code makes. -->
+	<exclude-pattern>/tests/bootstrap.php</exclude-pattern>
+	<exclude-pattern>/tests/wp-tests-config.php</exclude-pattern>
+
+	<arg value="sp"/>
+	<arg name="basepath" value="."/>
+	<arg name="colors"/>
+	<arg name="extensions" value="php"/>
+	<arg name="parallel" value="8"/>
+
+	<!-- WordPress-Docs (mandatory docblocks on every function/class/file) and
+	     a few WordPress-Extra formatting sniffs are excluded: this codebase
+	     deliberately uses short array syntax and comments only where the
+	     code doesn't already explain itself, so enforcing the opposite would
+	     rewrite nearly every file for no functional gain. Security, i18n,
+	     naming, and discouraged-function sniffs stay on. -->
+	<rule ref="WordPress-Extra">
+		<exclude name="Universal.Arrays.DisallowShortArraySyntax"/>
+		<exclude name="PEAR.Functions.FunctionCallSignature"/>
+		<exclude name="WordPress.Arrays.ArrayDeclarationSpacing"/>
+	</rule>
+
+	<!-- PHPUnit test classes follow PascalCase-file-matches-class-name, not
+	     WordPress's class-name-lowercase-hyphenated file naming convention. -->
+	<rule ref="WordPress.Files.FileName">
+		<exclude-pattern>/tests/*</exclude-pattern>
+	</rule>
+
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array">
+				<element value="user-watch"/>
+			</property>
+		</properties>
+	</rule>
+
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
+		<properties>
+			<property name="prefixes" type="array">
+				<element value="user_watch"/>
+				<element value="UserWatch"/>
+				<element value="USER_WATCH"/>
+			</property>
+		</properties>
+	</rule>
+
+	<config name="minimum_supported_wp_version" value="6.2"/>
+</ruleset>

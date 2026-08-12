@@ -83,9 +83,11 @@ class SmokeTest extends WP_UnitTestCase {
 		PHP;
 
 		$stub_path = tempnam( get_temp_dir(), 'user-watch-guard' );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- No WordPress runtime exists yet in the subprocess this stub runs in; WP_Filesystem isn't available to use.
 		file_put_contents( $stub_path, $stub );
 
 		try {
+			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_shell_exec -- Runs the plugin file in a real subprocess so the ABSPATH guard is genuinely exercised, which requires spawning PHP outside this process.
 			$output = shell_exec( sprintf(
 				'%s %s %s %s %s 2>&1',
 				escapeshellarg( PHP_BINARY ),
@@ -95,6 +97,7 @@ class SmokeTest extends WP_UnitTestCase {
 				escapeshellarg( $marker )
 			) );
 		} finally {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Cleaning up a tempnam() file from a context with no WordPress runtime to provide wp_delete_file().
 			unlink( $stub_path );
 		}
 

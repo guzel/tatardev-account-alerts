@@ -50,7 +50,7 @@ define( 'WP_DEBUG', true );
 if ( ! defined( 'ABSPATH' ) ) {
 	/*
 	 * Worked out from where this file is rather than named outright. A plugin
-	 * sits at <wordpress>/wp-content/plugins/<plugin>/tests, so four levels up
+	 * sits at <WordPress>/wp-content/plugins/<plugin>/tests, so four levels up
 	 * is the WordPress root — wherever the checkout happens to live, and
 	 * whatever it is mounted as inside a container. WP_TESTS_ABSPATH overrides
 	 * it for a layout that is not that one.

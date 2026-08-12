@@ -70,6 +70,7 @@ class NotifierTest extends WP_UnitTestCase {
 		// message says so. The timezone is set explicitly and restored, because
 		// a suite that happens to run in UTC cannot tell the two apart at all.
 		$original = date_default_timezone_get();
+		// phpcs:ignore WordPress.DateTime.RestrictedFunctions.timezone_change_date_default_timezone_set -- Saved and restored in the finally block below; this test needs a non-UTC server timezone to prove the bug it guards against.
 		date_default_timezone_set( 'Pacific/Kiritimati' );
 
 		try {
@@ -78,6 +79,7 @@ class NotifierTest extends WP_UnitTestCase {
 			$after = gmdate( 'Y-m-d H:i:s' );
 			Notifier::flush();
 		} finally {
+			// phpcs:ignore WordPress.DateTime.RestrictedFunctions.timezone_change_date_default_timezone_set -- Restoring what was saved above.
 			date_default_timezone_set( $original );
 		}
 

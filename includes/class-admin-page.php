@@ -145,10 +145,11 @@ class Admin_Page {
 	 * Reports the outcome of a test email, when the page was reached by way of one.
 	 */
 	private static function render_test_email_notice(): void {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Display-only flag set by handle_send_test(), which already verified the nonce before redirecting here.
 		if ( ! isset( $_GET['test_email'] ) ) {
 			return;
 		}
-		
+
 		if ( 'sent' === $_GET['test_email'] ) {
 			printf(
 				'<div class="notice notice-success is-dismissible"><p>%s</p></div>',
@@ -164,7 +165,8 @@ class Admin_Page {
 				esc_html__( 'Test email could not be sent. Check your site’s email configuration.', 'user-watch' )
 			);
 		}
-		
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
 		return;
 	}
 
@@ -179,6 +181,7 @@ class Admin_Page {
 		echo '<div class="wrap">';
 		echo '<h1>' . esc_html__( 'User Watch', 'user-watch' ) . '</h1>';
 
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only flag set by handle_save(), which already verified the nonce before redirecting here.
 		if ( ! empty( $_GET['updated'] ) ) {
 			echo '<div class="notice notice-success is-dismissible"><p>'
 				. esc_html__( 'Settings saved.', 'user-watch' ) . '</p></div>';
@@ -276,7 +279,7 @@ class Admin_Page {
 		echo '</form>';
 
 		echo '<h2>' . esc_html__( 'Test email', 'user-watch' ) . '</h2>';
-		echo '<p class="description">' 
+		echo '<p class="description">'
 			. esc_html__( 'Sends a test message to the saved recipients above. Save your changes first if you have edited that field.', 'user-watch' )
 			. '</p>';
 

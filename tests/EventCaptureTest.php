@@ -808,6 +808,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 	 *                    the stack at all.
 	 */
 	private function password_handler_frame_args(): ?array {
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- Test tooling: reads the live call stack to prove a plaintext password never appears in it, not leftover debug code.
 		foreach ( debug_backtrace() as $frame ) {
 			if ( Hooks::class === ( $frame['class'] ?? '' )
 				&& 'on_wp_set_password' === ( $frame['function'] ?? '' ) ) {
@@ -1442,6 +1443,7 @@ class UserWatch_Meta_Filter_Probe {
 	public function __get( $name ) {
 		unset( $name );
 
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- Test tooling: reads the live call stack to prove no plaintext argument leaks into it, not leftover debug code.
 		foreach ( debug_backtrace() as $frame ) {
 			if ( Hooks::class !== ( $frame['class'] ?? '' )
 				|| 'note_stale_user_cache' !== ( $frame['function'] ?? '' ) ) {
@@ -1449,6 +1451,7 @@ class UserWatch_Meta_Filter_Probe {
 			}
 
 			foreach ( $frame['args'] ?? [] as $arg ) {
+				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export -- Flattening a captured frame argument to text for the assertion, not leftover debug code.
 				$this->handler_args .= is_object( $arg ) ? get_class( $arg ) : var_export( $arg, true );
 				$this->handler_args .= "\n";
 			}
