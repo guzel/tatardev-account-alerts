@@ -304,20 +304,20 @@ class Settings {
 	 * writes all three, so a config short of one did not come from this plugin
 	 * and nothing else in it can be taken on trust either.
 	 *
-	 * @param mixed $stored  Whatever was stored under this event slug.
-	 * @param array $default The shipped config for this event.
+	 * @param mixed $stored         Whatever was stored under this event slug.
+	 * @param array $default_config The shipped config for this event.
 	 * @return array{0: array, 1: bool}
 	 */
-	private static function read_event_config( $stored, array $default ): array {
+	private static function read_event_config( $stored, array $default_config ): array {
 		if ( ! is_array( $stored ) ) {
-			return [ $default, false ];
+			return [ $default_config, false ];
 		}
 
 		$sound   = true;
 		$enabled = $stored['enabled'] ?? null;
 
 		if ( ! is_bool( $enabled ) ) {
-			$enabled = $default['enabled'];
+			$enabled = $default_config['enabled'];
 			$sound   = false;
 		}
 
@@ -325,8 +325,8 @@ class Settings {
 		$caps  = $stored['caps'] ?? null;
 
 		if ( ! self::is_slug_list( $roles ) || ! self::is_slug_list( $caps ) ) {
-			$roles = $default['roles'];
-			$caps  = $default['caps'];
+			$roles = $default_config['roles'];
+			$caps  = $default_config['caps'];
 			$sound = false;
 		}
 
