@@ -775,6 +775,11 @@ class EventCaptureTest extends WP_UnitTestCase {
 		// it writes the password into the PHP error log with the trace.
 		// WP_Hook slices the call to accepted_args, so the registration is
 		// where that is decided and the only place it can be observed.
+		global $wp_version;
+		if ( version_compare( $wp_version, '6.7', '<' ) ) {
+			$this->markTestSkipped( 'wp_set_password() only passes $old_user_data since WP 6.7.' );
+		}
+
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		$this->downgrade_password_hash( $user_id, 'the-old-password' );
 		Notifier::reset();
@@ -1176,6 +1181,11 @@ class EventCaptureTest extends WP_UnitTestCase {
 		// change — a bulk password rotation over 200,000 accounts leaves 200,000
 		// of them on the hook — each still writing into a by-reference variable
 		// belonging to a call that returned long ago.
+		global $wp_version;
+		if ( version_compare( $wp_version, '6.7', '<' ) ) {
+			$this->markTestSkipped( 'wp_set_password() only passes $old_user_data since WP 6.7.' );
+		}
+
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		$this->downgrade_password_hash( $user_id, 'the-old-password' );
 		Notifier::reset();
