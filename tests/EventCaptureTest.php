@@ -199,17 +199,17 @@ class EventCaptureTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Calls $fn from $depth extra stack frames down.
+	 * Calls $callback from $depth extra stack frames down.
 	 *
-	 * @param mixed ...$args Arguments for $fn.
-	 * @return mixed Whatever $fn returns.
+	 * @param mixed ...$args Arguments for $callback.
+	 * @return mixed Whatever $callback returns.
 	 */
-	private function from_nested_frames( int $depth, callable $fn, ...$args ) {
+	private function from_nested_frames( int $depth, callable $callback, ...$args ) {
 		if ( $depth > 0 ) {
-			return $this->from_nested_frames( $depth - 1, $fn, ...$args );
+			return $this->from_nested_frames( $depth - 1, $callback, ...$args );
 		}
 
-		return $fn( ...$args );
+		return $callback( ...$args );
 	}
 
 	/**
@@ -1432,6 +1432,7 @@ class EventCaptureTest extends WP_UnitTestCase {
  * one of them cannot hide from the search, and objects are reduced to their
  * class name so this probe cannot recurse into itself.
  */
+// phpcs:ignore Generic.Files.OneObjectStructurePerFile.MultipleFound -- Test double scoped to this test file, not meant to be reused elsewhere; not worth a file of its own.
 class UserWatch_Meta_Filter_Probe {
 	/** Every argument the plugin's frame carried, as text. */
 	public string $handler_args = '';
@@ -1468,6 +1469,7 @@ class UserWatch_Meta_Filter_Probe {
  * multi-role plugins ship. It grants a role rather than replacing one, so
  * nothing about it may be mistaken for WP_User::set_role().
  */
+// phpcs:ignore Generic.Files.OneObjectStructurePerFile.MultipleFound -- Test double scoped to this test file, not meant to be reused elsewhere; not worth a file of its own.
 class UserWatch_Subclassed_User extends WP_User {
 	/**
 	 * @param string $role Role name.

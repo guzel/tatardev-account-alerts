@@ -166,8 +166,6 @@ class Admin_Page {
 			);
 		}
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
-
-		return;
 	}
 
 	public static function render(): void {

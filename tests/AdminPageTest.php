@@ -8,6 +8,7 @@ use UserWatch\Settings;
  */
 class UserWatchRedirected extends Exception {}
 
+// phpcs:ignore Generic.Files.OneObjectStructurePerFile.MultipleFound -- UserWatchRedirected above is a tiny helper scoped to this test file, not meant to be reused elsewhere; not worth a file of its own.
 class AdminPageTest extends WP_UnitTestCase {
 	/** Where the intercepted wp_safe_redirect() was heading. */
 	private string $redirected_to = '';
@@ -34,6 +35,15 @@ class AdminPageTest extends WP_UnitTestCase {
 
 			throw new UserWatchRedirected( 'redirected' );
 		} );
+	}
+
+	/**
+	 * Simulates a real POST request: check_admin_referer() reads $_REQUEST, not
+	 * $_POST, so the two must carry the same payload.
+	 */
+	private function post( array $data ): void {
+		// phpcs:ignore Squiz.PHP.DisallowMultipleAssignments.Found -- $_POST and $_REQUEST are required to be identical, not merely both set.
+		$_POST = $_REQUEST = $data;
 	}
 
 	/**
@@ -455,13 +465,13 @@ class AdminPageTest extends WP_UnitTestCase {
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
 		$this->intercept_redirect();
 
-		$_POST = $_REQUEST = [
+		$this->post( [
 			'_wpnonce'   => wp_create_nonce( Admin_Page::NONCE ),
 			'recipients' => 'security@example.com',
 			'events'     => [
 				'user_deleted' => [ 'enabled' => '1', 'roles' => [ 'administrator' ], 'caps' => 'manage_options' ],
 			],
-		];
+		] );
 
 		try {
 			Admin_Page::handle_save();
@@ -568,7 +578,7 @@ class AdminPageTest extends WP_UnitTestCase {
 			return true;
 		}, 10, 2 );
 
-		$_POST = $_REQUEST = [ '_wpnonce' => 'not-a-valid-nonce' ];
+		$this->post( [ '_wpnonce' => 'not-a-valid-nonce' ] );
 
 		try {
 			Admin_Page::handle_send_test();
@@ -587,7 +597,7 @@ class AdminPageTest extends WP_UnitTestCase {
 
 		add_filter( 'pre_wp_mail', '__return_true' );
 
-		$_POST = $_REQUEST = [ '_wpnonce' => wp_create_nonce( Admin_Page::TEST_NONCE ) ];
+		$this->post( [ '_wpnonce' => wp_create_nonce( Admin_Page::TEST_NONCE ) ] );
 
 		try {
 			Admin_Page::handle_send_test();
@@ -653,11 +663,11 @@ class AdminPageTest extends WP_UnitTestCase {
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
 		$this->intercept_redirect();
 
-		$_POST = $_REQUEST = [
+		$this->post( [
 			'_wpnonce'   => 'not-a-valid-nonce',
 			'recipients' => 'attacker@example.com',
 			'events'     => [],
-		];
+		] );
 
 		try {
 			Admin_Page::handle_save();
@@ -678,7 +688,7 @@ class AdminPageTest extends WP_UnitTestCase {
 		// _wpnonce in $_POST alone — where check_admin_referer() never looks,
 		// because it reads $_REQUEST — left this passing under either
 		// ordering, and so proved nothing about the capability at all.
-		$_POST = $_REQUEST = [ '_wpnonce' => 'not-a-valid-nonce', 'recipients' => 'x@example.com' ];
+		$this->post( [ '_wpnonce' => 'not-a-valid-nonce', 'recipients' => 'x@example.com' ] );
 
 		try {
 			Admin_Page::handle_save();
