@@ -604,6 +604,10 @@ class EventCaptureTest extends WP_UnitTestCase {
 	}
 
 	public function test_a_login_that_only_rehashes_a_legacy_password_is_not_a_password_change(): void {
+		if ( ! function_exists( 'wp_password_needs_rehash' ) ) {
+			$this->markTestSkipped( 'Login-time password rehashing requires wp_password_needs_rehash(), added in WP 6.8.' );
+		}
+
 		// Regression guard: core calls wp_set_password() on a *successful login*
 		// when the stored hash predates the bcrypt migration. Nobody changed a
 		// password, so nothing may be reported.
