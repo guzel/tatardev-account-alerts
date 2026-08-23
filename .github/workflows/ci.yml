@@ -32,7 +32,9 @@ jobs:
       matrix:
         # Full PHP breadth against the newest WordPress this plugin claims to
         # support (readme "Tested up to"), plus the oldest PHP and newest PHP
-        # against the floor WordPress version (readme "Requires at least").
+        # against the floor WordPress version (readme "Requires at least"),
+        # plus every version in between where core changed a contract this
+        # plugin depends on.
         # Not a full cross product: WP's own PHP-compatibility table rules out
         # most of the missing combinations anyway.
         include:
@@ -48,6 +50,14 @@ jobs:
             wp: '6.2'
           - php: '8.3'
             wp: '6.2'
+          # 6.7 is not an endpoint but a boundary, and endpoints do not imply
+          # it. wp_set_password() began passing $old_user_data in 6.7 and
+          # wp_password_needs_rehash() only arrived in 6.8, so 6.7 is the one
+          # version where the re-hash guard is reachable and the function it
+          # calls does not exist. 6.2 never reaches the call and latest has the
+          # function, so both pass for opposite reasons while 6.7 fatals.
+          - php: '8.3'
+            wp: '6.7'
 
     steps:
       - name: Checkout plugin

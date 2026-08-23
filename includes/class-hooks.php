@@ -267,6 +267,7 @@ class Hooks {
 		$old_hash = is_object( $old_user_data ) ? (string) $old_user_data->user_pass : '';
 
 		$is_rehash = '' !== $old_hash
+			&& function_exists( 'wp_password_needs_rehash' )
 			&& wp_password_needs_rehash( $old_hash, $user_id )
 			&& self::still_verifies( $password, $old_hash, $user_id );
 

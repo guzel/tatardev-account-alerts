@@ -1,4 +1,4 @@
-# Copyright (C) 2026 
+# Copyright (C) 2026 Guzel Mitroshina
 # This file is distributed under the GPLv2 or later.
 msgid ""
 msgstr ""
@@ -9,7 +9,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-08-10T16:47:39-04:00\n"
+"POT-Creation-Date: 2026-08-22T20:14:20-04:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: user-watch\n"
@@ -22,9 +22,24 @@ msgstr ""
 msgid "User Watch"
 msgstr ""
 
+#. Plugin URI of the plugin
+#: user-watch.php
+msgid "https://github.com/guzel/user-watch"
+msgstr ""
+
 #. Description of the plugin
 #: user-watch.php
 msgid "Sends configurable email notifications when user accounts are created, have passwords changed, have email addresses changed, have roles changed, or are deleted."
+msgstr ""
+
+#. Author of the plugin
+#: user-watch.php
+msgid "Guzel Mitroshina"
+msgstr ""
+
+#. Author URI of the plugin
+#: user-watch.php
+msgid "https://profiles.wordpress.org/mitgiselle/"
 msgstr ""
 
 #: includes/class-admin-page.php:32
@@ -47,12 +62,12 @@ msgid "[User Watch] Test email"
 msgstr ""
 
 #: includes/class-admin-page.php:125
-#: includes/class-admin-page.php:242
+#: includes/class-admin-page.php:243
 msgid "WordPress’s own emails"
 msgstr ""
 
 #: includes/class-admin-page.php:131
-#: includes/class-admin-page.php:195
+#: includes/class-admin-page.php:196
 msgid "Send notifications to"
 msgstr ""
 
@@ -63,12 +78,12 @@ msgid "Some stored settings could not be read and have been replaced below by th
 msgstr ""
 
 #. translators: %s: comma-separated list of email addresses the test email was sent to.
-#: includes/class-admin-page.php:157
+#: includes/class-admin-page.php:158
 #, php-format
 msgid "Test email sent to: %s"
 msgstr ""
 
-#: includes/class-admin-page.php:164
+#: includes/class-admin-page.php:165
 msgid "Test email could not be sent. Check your site’s email configuration."
 msgstr ""
 
@@ -76,57 +91,57 @@ msgstr ""
 msgid "You do not have permission to view this page."
 msgstr ""
 
-#: includes/class-admin-page.php:184
+#: includes/class-admin-page.php:185
 msgid "Settings saved."
 msgstr ""
 
-#: includes/class-admin-page.php:201
+#: includes/class-admin-page.php:202
 msgid "One or more email addresses, separated by commas."
 msgstr ""
 
-#: includes/class-admin-page.php:204
+#: includes/class-admin-page.php:205
 msgid "Events"
 msgstr ""
 
-#: includes/class-admin-page.php:206
+#: includes/class-admin-page.php:207
 msgid "For each event, choose which users it applies to. Leaving both the roles and the capabilities empty watches every user."
 msgstr ""
 
-#: includes/class-admin-page.php:221
+#: includes/class-admin-page.php:222
 msgid "Only for these roles:"
 msgstr ""
 
-#: includes/class-admin-page.php:234
+#: includes/class-admin-page.php:235
 msgid "…or any user with these capabilities (comma separated):"
 msgstr ""
 
-#: includes/class-admin-page.php:244
+#: includes/class-admin-page.php:245
 msgid "Registering an account makes WordPress send messages of its own, separately from the notifications above."
 msgstr ""
 
-#: includes/class-admin-page.php:248
+#: includes/class-admin-page.php:249
 msgid "This message carries the link the account sets its password with. Stopping it leaves a new user unable to sign in unless something else gives them one."
 msgstr ""
 
 #. translators: %s: description of one of WordPress's own emails.
-#: includes/class-admin-page.php:260
+#: includes/class-admin-page.php:261
 #, php-format
 msgid "Do not send: %s"
 msgstr ""
 
-#: includes/class-admin-page.php:275
+#: includes/class-admin-page.php:276
 msgid "Save settings"
 msgstr ""
 
-#: includes/class-admin-page.php:278
+#: includes/class-admin-page.php:279
 msgid "Test email"
 msgstr ""
 
-#: includes/class-admin-page.php:280
+#: includes/class-admin-page.php:281
 msgid "Sends a test message to the saved recipients above. Save your changes first if you have edited that field."
 msgstr ""
 
-#: includes/class-admin-page.php:286
+#: includes/class-admin-page.php:287
 msgid "Send test email"
 msgstr ""
 

@@ -1,0 +1,20 @@
+# Everything here is development-only and must not reach the plugin directory.
+# Consumed by `wp dist-archive`; bin/build-zip.sh applies the same list.
+.git
+.github
+.gitignore
+.distignore
+.worktrees
+.claude
+.phpunit.result.cache
+bin
+docs
+# Directory listing art: belongs in SVN /assets/, never in the plugin zip.
+wporg-assets
+tests
+vendor
+composer.json
+composer.lock
+phpcs.xml.dist
+phpstan.neon.dist
+phpunit.xml.dist
