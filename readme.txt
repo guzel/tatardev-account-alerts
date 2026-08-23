@@ -2,7 +2,7 @@
 Contributors: mitgiselle
 Tags: security, notifications, email, users, audit-log
 Requires at least: 6.2
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 8.0
 Stable tag: 0.1.0
 License: GPLv2 or later
@@ -39,6 +39,16 @@ on it.
 
 When several matching events happen in one request — a bulk role change, for
 example — you receive a single digest rather than one email per user.
+
+== Installation ==
+
+1. Upload the plugin to `wp-content/plugins/`, or install it from Plugins -> Add New.
+2. Activate it.
+3. Go to Users -> User Watch to choose the recipients and which events to watch.
+
+Every event starts enabled and scoped to administrators, delivering to the
+site's admin email, so an install with no configuration already reports
+administrator changes.
 
 == Frequently Asked Questions ==
 

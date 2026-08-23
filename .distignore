@@ -1,0 +1,18 @@
+# Everything here is development-only and must not reach the plugin directory.
+# Consumed by `wp dist-archive`; bin/build-zip.sh applies the same list.
+.git
+.github
+.gitignore
+.distignore
+.worktrees
+.claude
+.phpunit.result.cache
+bin
+docs
+tests
+vendor
+composer.json
+composer.lock
+phpcs.xml.dist
+phpstan.neon.dist
+phpunit.xml.dist

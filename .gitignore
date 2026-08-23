@@ -2,3 +2,4 @@
 /docs/
 .phpunit.result.cache
 /.worktrees/
+/build/
