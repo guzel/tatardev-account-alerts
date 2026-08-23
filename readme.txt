@@ -52,12 +52,6 @@ administrator changes.
 
 == Frequently Asked Questions ==
 
-= Does this catch role changes made directly in the database? =
-
-No. User Watch observes WordPress action hooks, so a privilege change written
-straight to the database with an SQL client never runs PHP and is invisible to
-it.
-
 = When is an email address change reported? =
 
 When it actually takes effect, not when it is requested. Changing your own
