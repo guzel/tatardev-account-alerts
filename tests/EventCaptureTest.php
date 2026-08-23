@@ -779,9 +779,12 @@ class EventCaptureTest extends WP_UnitTestCase {
 		// it writes the password into the PHP error log with the trace.
 		// WP_Hook slices the call to accepted_args, so the registration is
 		// where that is decided and the only place it can be observed.
-		global $wp_version;
-		if ( version_compare( $wp_version, '6.7', '<' ) ) {
-			$this->markTestSkipped( 'wp_set_password() only passes $old_user_data since WP 6.7.' );
+		// The gate is the guard's own precondition, not a WordPress version.
+		// $old_user_data arrives in 6.7, but the guard also needs
+		// wp_password_needs_rehash(), which is 6.8 — so on 6.7 exactly the
+		// chain short-circuits and no verification runs to observe.
+		if ( ! function_exists( 'wp_password_needs_rehash' ) ) {
+			$this->markTestSkipped( 'The re-hash guard requires wp_password_needs_rehash(), added in WP 6.8.' );
 		}
 
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
@@ -1185,9 +1188,12 @@ class EventCaptureTest extends WP_UnitTestCase {
 		// change — a bulk password rotation over 200,000 accounts leaves 200,000
 		// of them on the hook — each still writing into a by-reference variable
 		// belonging to a call that returned long ago.
-		global $wp_version;
-		if ( version_compare( $wp_version, '6.7', '<' ) ) {
-			$this->markTestSkipped( 'wp_set_password() only passes $old_user_data since WP 6.7.' );
+		// The gate is the guard's own precondition, not a WordPress version.
+		// $old_user_data arrives in 6.7, but the guard also needs
+		// wp_password_needs_rehash(), which is 6.8 — so on 6.7 exactly the
+		// chain short-circuits and no verification runs to observe.
+		if ( ! function_exists( 'wp_password_needs_rehash' ) ) {
+			$this->markTestSkipped( 'The re-hash guard requires wp_password_needs_rehash(), added in WP 6.8.' );
 		}
 
 		$user_id = self::factory()->user->create( [ 'role' => 'administrator' ] );

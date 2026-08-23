@@ -9,6 +9,8 @@
 .phpunit.result.cache
 bin
 docs
+# Directory listing art: belongs in SVN /assets/, never in the plugin zip.
+wporg-assets
 tests
 vendor
 composer.json
