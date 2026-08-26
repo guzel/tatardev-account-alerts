@@ -1,5 +1,5 @@
 <?php
-namespace UserWatch;
+namespace TatarDev\AccountAlerts;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;

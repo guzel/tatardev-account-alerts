@@ -1,5 +1,5 @@
 {
-    "name": "guzel/user-watch",
+    "name": "guzel/tatardev-account-alerts",
     "description": "Configurable email notifications for WordPress user account events.",
     "type": "wordpress-plugin",
     "license": "GPL-2.0-or-later",

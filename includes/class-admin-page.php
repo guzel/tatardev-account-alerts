@@ -1,5 +1,5 @@
 <?php
-namespace UserWatch;
+namespace TatarDev\AccountAlerts;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -7,20 +7,20 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class Admin_Page {
 	const CAPABILITY = 'manage_options';
-	const MENU_SLUG  = 'user-watch';
-	const NONCE      = 'user_watch_save';
-	const TEST_NONCE = 'user_watch_send_test';
+	const MENU_SLUG  = 'tatardev-account-alerts';
+	const NONCE      = 'tatardev_account_alerts_save';
+	const TEST_NONCE = 'tatardev_account_alerts_send_test';
 
 	public static function register(): void {
 		add_action( 'admin_menu', [ __CLASS__, 'add_menu' ] );
-		add_action( 'admin_post_user_watch_save', [ __CLASS__, 'handle_save' ] );
-		add_action( 'admin_post_user_watch_send_test', [ __CLASS__, 'handle_send_test' ] );
+		add_action( 'admin_post_tatardev_account_alerts_save', [ __CLASS__, 'handle_save' ] );
+		add_action( 'admin_post_tatardev_account_alerts_send_test', [ __CLASS__, 'handle_send_test' ] );
 	}
 
 	public static function add_menu(): void {
 		add_users_page(
-			__( 'User Watch', 'user-watch' ),
-			__( 'User Watch', 'user-watch' ),
+			__( 'TatarDev Account Alerts', 'tatardev-account-alerts' ),
+			__( 'TatarDev Account Alerts', 'tatardev-account-alerts' ),
 			self::CAPABILITY,
 			self::MENU_SLUG,
 			[ __CLASS__, 'render' ]
@@ -29,7 +29,7 @@ class Admin_Page {
 
 	public static function handle_save(): void {
 		if ( ! current_user_can( self::CAPABILITY ) ) {
-			wp_die( esc_html__( 'You do not have permission to do this.', 'user-watch' ) );
+			wp_die( esc_html__( 'You do not have permission to do this.', 'tatardev-account-alerts' ) );
 		}
 
 		check_admin_referer( self::NONCE );
@@ -45,7 +45,7 @@ class Admin_Page {
 
 	public static function handle_send_test(): void {
 		if ( ! current_user_can( self::CAPABILITY ) ) {
-			wp_die( esc_html__( 'You do not have permission to do this.', 'user-watch' ) );
+			wp_die( esc_html__( 'You do not have permission to do this.', 'tatardev-account-alerts' ) );
 		}
 
 		check_admin_referer( self::TEST_NONCE );
@@ -96,13 +96,13 @@ class Admin_Page {
 
 		$message = sprintf(
 			/* translators: %1$s: user login of whoever clicked the button. %2$s: their email address. %3$s: UTC timestamp. */
-			__( "This is a test email from User Watch. If you received it, email delivery for these notifications is working.\n\nSent by: %1\$s (%2\$s)\nDate (UTC): %3\$s", 'user-watch' ),
+			__( "This is a test email from TatarDev Account Alerts. If you received it, email delivery for these notifications is working.\n\nSent by: %1\$s (%2\$s)\nDate (UTC): %3\$s", 'tatardev-account-alerts' ),
 			$user->user_login,
 			$user->user_email,
 			gmdate( 'Y-m-d H:i:s' )
 		);
 
-		return wp_mail( $recipients, __( '[User Watch] Test email', 'user-watch' ), $message );
+		return wp_mail( $recipients, __( '[Account Alerts] Test email', 'tatardev-account-alerts' ), $message );
 	}
 
 	/**
@@ -122,20 +122,20 @@ class Admin_Page {
 		}
 
 		$labels = Settings::events() + Settings::core_emails()
-			+ [ 'suppress' => __( 'WordPress’s own emails', 'user-watch' ) ];
+			+ [ 'suppress' => __( 'WordPress’s own emails', 'tatardev-account-alerts' ) ];
 		$names  = [];
 
 		foreach ( $rejected as $key ) {
 			// Anything that is not an event slug is the recipients field, which
 			// is named on screen by the heading above it.
-			$names[] = $labels[ $key ] ?? __( 'Send notifications to', 'user-watch' );
+			$names[] = $labels[ $key ] ?? __( 'Send notifications to', 'tatardev-account-alerts' );
 		}
 
 		printf(
 			'<div class="notice notice-warning"><p>%s</p></div>',
 			esc_html( sprintf(
 				/* translators: %s: comma-separated list of setting names. */
-				__( 'Some stored settings could not be read and have been replaced below by the plugin defaults, which are what is in force right now: %s. Check them and press Save settings to store a valid configuration.', 'user-watch' ),
+				__( 'Some stored settings could not be read and have been replaced below by the plugin defaults, which are what is in force right now: %s. Check them and press Save settings to store a valid configuration.', 'tatardev-account-alerts' ),
 				implode( ', ', $names )
 			) )
 		);
@@ -155,14 +155,14 @@ class Admin_Page {
 				'<div class="notice notice-success is-dismissible"><p>%s</p></div>',
 				esc_html( sprintf(
 					/* translators: %s: comma-separated list of email addresses the test email was sent to. */
-					__( 'Test email sent to: %s', 'user-watch' ),
+					__( 'Test email sent to: %s', 'tatardev-account-alerts' ),
 					implode( ', ', Settings::recipients() )
 				) )
 			);
 		} elseif ( 'failed' === $_GET['test_email'] ) {
 			printf(
 				'<div class="notice notice-error is-dismissible"><p>%s</p></div>',
-				esc_html__( 'Test email could not be sent. Check your site’s email configuration.', 'user-watch' )
+				esc_html__( 'Test email could not be sent. Check your site’s email configuration.', 'tatardev-account-alerts' )
 			);
 		}
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
@@ -170,19 +170,19 @@ class Admin_Page {
 
 	public static function render(): void {
 		if ( ! current_user_can( self::CAPABILITY ) ) {
-			wp_die( esc_html__( 'You do not have permission to view this page.', 'user-watch' ) );
+			wp_die( esc_html__( 'You do not have permission to view this page.', 'tatardev-account-alerts' ) );
 		}
 
 		$settings  = Settings::get();
 		$all_roles = wp_roles()->get_names();
 
 		echo '<div class="wrap">';
-		echo '<h1>' . esc_html__( 'User Watch', 'user-watch' ) . '</h1>';
+		echo '<h1>' . esc_html__( 'TatarDev Account Alerts', 'tatardev-account-alerts' ) . '</h1>';
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only flag set by handle_save(), which already verified the nonce before redirecting here.
 		if ( ! empty( $_GET['updated'] ) ) {
 			echo '<div class="notice notice-success is-dismissible"><p>'
-				. esc_html__( 'Settings saved.', 'user-watch' ) . '</p></div>';
+				. esc_html__( 'Settings saved.', 'tatardev-account-alerts' ) . '</p></div>';
 		}
 
 		self::render_test_email_notice();
@@ -190,21 +190,21 @@ class Admin_Page {
 		self::render_rejection_notice();
 
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
-		echo '<input type="hidden" name="action" value="user_watch_save" />';
+		echo '<input type="hidden" name="action" value="tatardev_account_alerts_save" />';
 		wp_nonce_field( self::NONCE );
 
-		echo '<h2>' . esc_html__( 'Send notifications to', 'user-watch' ) . '</h2>';
+		echo '<h2>' . esc_html__( 'Send notifications to', 'tatardev-account-alerts' ) . '</h2>';
 		printf(
 			'<p><input type="text" name="recipients" value="%s" class="regular-text" /></p>',
 			esc_attr( implode( ', ', $settings['recipients'] ) )
 		);
 		echo '<p class="description">'
-			. esc_html__( 'One or more email addresses, separated by commas.', 'user-watch' )
+			. esc_html__( 'One or more email addresses, separated by commas.', 'tatardev-account-alerts' )
 			. '</p>';
 
-		echo '<h2>' . esc_html__( 'Events', 'user-watch' ) . '</h2>';
+		echo '<h2>' . esc_html__( 'Events', 'tatardev-account-alerts' ) . '</h2>';
 		echo '<p class="description">'
-			. esc_html__( 'For each event, choose which users it applies to. Leaving both the roles and the capabilities empty watches every user.', 'user-watch' )
+			. esc_html__( 'For each event, choose which users it applies to. Leaving both the roles and the capabilities empty watches every user.', 'tatardev-account-alerts' )
 			. '</p>';
 
 		foreach ( Settings::events() as $slug => $label ) {
@@ -219,7 +219,7 @@ class Admin_Page {
 				esc_html( $label )
 			);
 
-			echo '<p>' . esc_html__( 'Only for these roles:', 'user-watch' ) . '</p>';
+			echo '<p>' . esc_html__( 'Only for these roles:', 'tatardev-account-alerts' ) . '</p>';
 			foreach ( $all_roles as $role_slug => $role_label ) {
 				printf(
 					'<label style="display:inline-block;min-width:12em;"><input type="checkbox" name="events[%1$s][roles][]" value="%2$s" %3$s /> %4$s</label>',
@@ -232,7 +232,7 @@ class Admin_Page {
 
 			printf(
 				'<p><label>%1$s<br /><input type="text" name="events[%2$s][caps]" value="%3$s" class="regular-text" /></label></p>',
-				esc_html__( '…or any user with these capabilities (comma separated):', 'user-watch' ),
+				esc_html__( '…or any user with these capabilities (comma separated):', 'tatardev-account-alerts' ),
 				esc_attr( $slug ),
 				esc_attr( implode( ', ', $config['caps'] ) )
 			);
@@ -240,13 +240,13 @@ class Admin_Page {
 			echo '</div>';
 		}
 
-		echo '<h2>' . esc_html__( 'WordPress’s own emails', 'user-watch' ) . '</h2>';
+		echo '<h2>' . esc_html__( 'WordPress’s own emails', 'tatardev-account-alerts' ) . '</h2>';
 		echo '<p class="description">'
-			. esc_html__( 'Registering an account makes WordPress send messages of its own, separately from the notifications above.', 'user-watch' )
+			. esc_html__( 'Registering an account makes WordPress send messages of its own, separately from the notifications above.', 'tatardev-account-alerts' )
 			. '</p>';
 
 		$warnings = [
-			'user_registration' => __( 'This message carries the link the account sets its password with. Stopping it leaves a new user unable to sign in unless something else gives them one.', 'user-watch' ),
+			'user_registration' => __( 'This message carries the link the account sets its password with. Stopping it leaves a new user unable to sign in unless something else gives them one.', 'tatardev-account-alerts' ),
 		];
 
 		echo '<div style="margin:1.5em 0;padding:1em;border:1px solid #ccd0d4;background:#fff;">';
@@ -258,7 +258,7 @@ class Admin_Page {
 				checked( ! empty( $settings['suppress'][ $slug ] ), true, false ),
 				sprintf(
 					/* translators: %s: description of one of WordPress's own emails. */
-					esc_html__( 'Do not send: %s', 'user-watch' ),
+					esc_html__( 'Do not send: %s', 'tatardev-account-alerts' ),
 					esc_html( $label )
 				)
 			);
@@ -273,18 +273,18 @@ class Admin_Page {
 
 		echo '</div>';
 
-		submit_button( __( 'Save settings', 'user-watch' ) );
+		submit_button( __( 'Save settings', 'tatardev-account-alerts' ) );
 		echo '</form>';
 
-		echo '<h2>' . esc_html__( 'Test email', 'user-watch' ) . '</h2>';
+		echo '<h2>' . esc_html__( 'Test email', 'tatardev-account-alerts' ) . '</h2>';
 		echo '<p class="description">'
-			. esc_html__( 'Sends a test message to the saved recipients above. Save your changes first if you have edited that field.', 'user-watch' )
+			. esc_html__( 'Sends a test message to the saved recipients above. Save your changes first if you have edited that field.', 'tatardev-account-alerts' )
 			. '</p>';
 
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
-		echo '<input type="hidden" name="action" value="user_watch_send_test" />';
+		echo '<input type="hidden" name="action" value="tatardev_account_alerts_send_test" />';
 		wp_nonce_field( self::TEST_NONCE );
-		submit_button( __( 'Send test email', 'user-watch' ), 'secondary', 'user_watch_send_test', false );
+		submit_button( __( 'Send test email', 'tatardev-account-alerts' ), 'secondary', 'tatardev_account_alerts_send_test', false );
 		echo '</form>';
 
 		echo '</div>';

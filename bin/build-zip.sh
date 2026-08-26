@@ -12,7 +12,7 @@
 
 set -euo pipefail
 
-slug="user-watch"
+slug="tatardev-account-alerts"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 out="${1:-$root/build}"
 

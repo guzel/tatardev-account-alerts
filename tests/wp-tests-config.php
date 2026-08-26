@@ -3,7 +3,7 @@
  * Configuration for the WordPress test suite.
  *
  * The defaults are DDEV's, because that is what this plugin is developed
- * against: `ddev exec -d /var/www/html/wp-content/plugins/user-watch
+ * against: `ddev exec -d /var/www/html/wp-content/plugins/tatardev-account-alerts
  * ./vendor/bin/phpunit` needs nothing beyond a test database to exist.
  *
  * They are only defaults. Each can be replaced from the environment, so the
@@ -24,26 +24,26 @@
  * @param string $name    Environment variable to read.
  * @param string $default Value to use when it is not set.
  */
-function user_watch_test_env( string $name, string $default ): string {
+function tatardev_account_alerts_test_env( string $name, string $default ): string {
 	$value = getenv( $name );
 
 	return ( false === $value || '' === $value ) ? $default : $value;
 }
 
-define( 'DB_NAME', user_watch_test_env( 'WP_TESTS_DB_NAME', 'test_user_watch' ) );
-define( 'DB_USER', user_watch_test_env( 'WP_TESTS_DB_USER', 'db' ) );
-define( 'DB_PASSWORD', user_watch_test_env( 'WP_TESTS_DB_PASSWORD', 'db' ) );
-define( 'DB_HOST', user_watch_test_env( 'WP_TESTS_DB_HOST', 'db' ) );
+define( 'DB_NAME', tatardev_account_alerts_test_env( 'WP_TESTS_DB_NAME', 'test_tatardev_account_alerts' ) );
+define( 'DB_USER', tatardev_account_alerts_test_env( 'WP_TESTS_DB_USER', 'db' ) );
+define( 'DB_PASSWORD', tatardev_account_alerts_test_env( 'WP_TESTS_DB_PASSWORD', 'db' ) );
+define( 'DB_HOST', tatardev_account_alerts_test_env( 'WP_TESTS_DB_HOST', 'db' ) );
 define( 'DB_CHARSET', 'utf8' );
 define( 'DB_COLLATE', '' );
 
-$table_prefix = user_watch_test_env( 'WP_TESTS_TABLE_PREFIX', 'wptests_' );
+$table_prefix = tatardev_account_alerts_test_env( 'WP_TESTS_TABLE_PREFIX', 'wptests_' );
 
-define( 'WP_TESTS_DOMAIN', user_watch_test_env( 'WP_TESTS_DOMAIN', 'example.org' ) );
-define( 'WP_TESTS_EMAIL', user_watch_test_env( 'WP_TESTS_EMAIL', 'admin@example.org' ) );
+define( 'WP_TESTS_DOMAIN', tatardev_account_alerts_test_env( 'WP_TESTS_DOMAIN', 'example.org' ) );
+define( 'WP_TESTS_EMAIL', tatardev_account_alerts_test_env( 'WP_TESTS_EMAIL', 'admin@example.org' ) );
 define( 'WP_TESTS_TITLE', 'Test Blog' );
 
-define( 'WP_PHP_BINARY', user_watch_test_env( 'WP_PHP_BINARY', 'php' ) );
+define( 'WP_PHP_BINARY', tatardev_account_alerts_test_env( 'WP_PHP_BINARY', 'php' ) );
 define( 'WPLANG', '' );
 define( 'WP_DEBUG', true );
 
@@ -55,7 +55,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	 * whatever it is mounted as inside a container. WP_TESTS_ABSPATH overrides
 	 * it for a layout that is not that one.
 	 */
-	define( 'ABSPATH', user_watch_test_env( 'WP_TESTS_ABSPATH', dirname( __DIR__, 4 ) ) . '/' );
+	define( 'ABSPATH', tatardev_account_alerts_test_env( 'WP_TESTS_ABSPATH', dirname( __DIR__, 4 ) ) . '/' );
 }
 
 if ( ! file_exists( ABSPATH . 'wp-includes/version.php' ) ) {

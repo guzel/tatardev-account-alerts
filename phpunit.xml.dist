@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <phpunit bootstrap="tests/bootstrap.php" colors="true">
     <testsuites>
-        <testsuite name="user-watch">
+        <testsuite name="tatardev-account-alerts">
             <directory>./tests/</directory>
         </testsuite>
     </testsuites>

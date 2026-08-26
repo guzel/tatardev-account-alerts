@@ -1,4 +1,4 @@
-=== User Watch ===
+=== TatarDev Account Alerts ===
 Contributors: mitgiselle
 Tags: security, notifications, email, users, audit-log
 Requires at least: 6.2
@@ -12,9 +12,9 @@ Configurable email notifications for user account events.
 
 == Description ==
 
-User Watch emails you when user accounts change. Unlike a blanket notifier,
-each event is switched on independently and scoped to the users you actually
-care about, by role or by capability.
+TatarDev Account Alerts emails you when user accounts change. Unlike a
+blanket notifier, each event is switched on independently and scoped to the
+users you actually care about, by role or by capability.
 
 Events:
 
@@ -44,7 +44,8 @@ example — you receive a single digest rather than one email per user.
 
 1. Upload the plugin to `wp-content/plugins/`, or install it from Plugins -> Add New.
 2. Activate it.
-3. Go to Users -> User Watch to choose the recipients and which events to watch.
+3. Go to Users -> TatarDev Account Alerts to choose the recipients and which
+   events to watch.
 
 Every event starts enabled and scoped to administrators, delivering to the
 site's admin email, so an install with no configuration already reports

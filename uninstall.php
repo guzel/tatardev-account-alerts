@@ -3,4 +3,4 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
-delete_option( 'user_watch_settings' );
+delete_option( 'tatardev_account_alerts_settings' );

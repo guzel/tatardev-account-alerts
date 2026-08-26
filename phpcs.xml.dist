@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
-<ruleset name="User Watch">
-	<description>Coding standards for the User Watch plugin.</description>
+<ruleset name="TatarDev Account Alerts">
+	<description>Coding standards for the TatarDev Account Alerts plugin.</description>
 
 	<file>.</file>
 	<exclude-pattern>/vendor/*</exclude-pattern>
@@ -42,7 +42,7 @@
 	<rule ref="WordPress.WP.I18n">
 		<properties>
 			<property name="text_domain" type="array">
-				<element value="user-watch"/>
+				<element value="tatardev-account-alerts"/>
 			</property>
 		</properties>
 	</rule>
@@ -50,9 +50,9 @@
 	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
 		<properties>
 			<property name="prefixes" type="array">
-				<element value="user_watch"/>
-				<element value="UserWatch"/>
-				<element value="USER_WATCH"/>
+				<element value="tatardev_account_alerts"/>
+				<element value="TatarDev"/>
+				<element value="TATARDEV_ACCOUNT_ALERTS"/>
 			</property>
 		</properties>
 	</rule>

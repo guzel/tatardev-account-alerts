@@ -1,7 +1,7 @@
 <?php
-use UserWatch\Event;
-use UserWatch\Matcher;
-use UserWatch\Settings;
+use TatarDev\AccountAlerts\Event;
+use TatarDev\AccountAlerts\Matcher;
+use TatarDev\AccountAlerts\Settings;
 
 class SettingsTest extends WP_UnitTestCase {
 	public function tear_down(): void {

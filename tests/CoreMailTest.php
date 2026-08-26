@@ -1,7 +1,7 @@
 <?php
-use UserWatch\Hooks;
-use UserWatch\Notifier;
-use UserWatch\Settings;
+use TatarDev\AccountAlerts\Hooks;
+use TatarDev\AccountAlerts\Notifier;
+use TatarDev\AccountAlerts\Settings;
 
 class CoreMailTest extends WP_UnitTestCase {
 	/** @var array<int,array> */
@@ -138,7 +138,7 @@ class CoreMailTest extends WP_UnitTestCase {
 		Notifier::flush();
 
 		$this->assertCount( 1, $this->sent );
-		$this->assertSame( '[User Watch] User account created', $this->sent[0]['subject'] );
+		$this->assertSame( '[Account Alerts] User account created', $this->sent[0]['subject'] );
 	}
 
 	public function test_another_plugin_saying_no_is_not_overruled(): void {

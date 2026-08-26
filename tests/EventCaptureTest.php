@@ -1,7 +1,7 @@
 <?php
-use UserWatch\Hooks;
-use UserWatch\Notifier;
-use UserWatch\Settings;
+use TatarDev\AccountAlerts\Hooks;
+use TatarDev\AccountAlerts\Notifier;
+use TatarDev\AccountAlerts\Settings;
 
 class EventCaptureTest extends WP_UnitTestCase {
 	public function set_up(): void {
@@ -80,7 +80,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		Notifier::flush();
 
 		$this->assertCount( 1, $sent, 'A new user must produce one email, not one per underlying hook.' );
-		$this->assertSame( '[User Watch] User account created', $sent[0]['subject'] );
+		$this->assertSame( '[Account Alerts] User account created', $sent[0]['subject'] );
 		$this->assertStringNotContainsString( 'Role changed', $sent[0]['message'] );
 		$this->assertStringNotContainsString( 'Password changed', $sent[0]['message'] );
 	}
@@ -262,7 +262,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		Notifier::reset();
 		Hooks::reset();
 
-		( new UserWatch_Subclassed_User( $user_id ) )->set_role( 'administrator' );
+		( new TatarDev_Subclassed_User( $user_id ) )->set_role( 'administrator' );
 
 		$events = Notifier::buffered();
 		$this->assertCount( 1, $events, 'an escalation through a subclass may not be silent' );
@@ -886,7 +886,7 @@ class EventCaptureTest extends WP_UnitTestCase {
 		// registered for three arguments, and WP_Hook slices the call to that
 		// (wp-includes/class-wp-hook.php, array_slice on accepted_args).
 		$plaintext = 'Correct-Horse-Battery-Staple-42';
-		$probe     = new UserWatch_Meta_Filter_Probe();
+		$probe     = new TatarDev_Meta_Filter_Probe();
 
 		apply_filters(
 			'insert_user_meta',
@@ -1453,7 +1453,7 @@ class EventCaptureTest extends WP_UnitTestCase {
  * class name so this probe cannot recurse into itself.
  */
 // phpcs:ignore Generic.Files.OneObjectStructurePerFile.MultipleFound -- Test double scoped to this test file, not meant to be reused elsewhere; not worth a file of its own.
-class UserWatch_Meta_Filter_Probe {
+class TatarDev_Meta_Filter_Probe {
 	/** Every argument the plugin's frame carried, as text. */
 	public string $handler_args = '';
 
@@ -1490,7 +1490,7 @@ class UserWatch_Meta_Filter_Probe {
  * nothing about it may be mistaken for WP_User::set_role().
  */
 // phpcs:ignore Generic.Files.OneObjectStructurePerFile.MultipleFound -- Test double scoped to this test file, not meant to be reused elsewhere; not worth a file of its own.
-class UserWatch_Subclassed_User extends WP_User {
+class TatarDev_Subclassed_User extends WP_User {
 	/**
 	 * @param string $role Role name.
 	 */

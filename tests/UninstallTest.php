@@ -1,14 +1,14 @@
 <?php
-use UserWatch\Settings;
+use TatarDev\AccountAlerts\Settings;
 
 class UninstallTest extends WP_UnitTestCase {
 	public function test_uninstall_removes_the_option(): void {
 		update_option( Settings::OPTION, Settings::defaults() );
 
 		if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
-			define( 'WP_UNINSTALL_PLUGIN', 'user-watch/user-watch.php' );
+			define( 'WP_UNINSTALL_PLUGIN', 'tatardev-account-alerts/tatardev-account-alerts.php' );
 		}
-		require USER_WATCH_DIR . '/uninstall.php';
+		require TATARDEV_ACCOUNT_ALERTS_DIR . '/uninstall.php';
 
 		$this->assertFalse( get_option( Settings::OPTION ) );
 	}
@@ -35,7 +35,7 @@ class UninstallTest extends WP_UnitTestCase {
 		}
 
 		if ( '1' === $argv[2] ) {
-			define( 'WP_UNINSTALL_PLUGIN', 'user-watch/user-watch.php' );
+			define( 'WP_UNINSTALL_PLUGIN', 'tatardev-account-alerts/tatardev-account-alerts.php' );
 		}
 
 		register_shutdown_function( function () {
@@ -45,7 +45,7 @@ class UninstallTest extends WP_UnitTestCase {
 		require $argv[1];
 		PHP;
 
-		$stub_path = tempnam( get_temp_dir(), 'user-watch-uninstall' );
+		$stub_path = tempnam( get_temp_dir(), 'tatardev-account-alerts-uninstall' );
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- No WordPress runtime exists yet in the subprocess this stub runs in; WP_Filesystem isn't available to use.
 		file_put_contents( $stub_path, $stub );
 
@@ -55,7 +55,7 @@ class UninstallTest extends WP_UnitTestCase {
 				'%s %s %s %s 2>&1',
 				escapeshellarg( PHP_BINARY ),
 				escapeshellarg( $stub_path ),
-				escapeshellarg( USER_WATCH_DIR . '/uninstall.php' ),
+				escapeshellarg( TATARDEV_ACCOUNT_ALERTS_DIR . '/uninstall.php' ),
 				escapeshellarg( $uninstalling ? '1' : '0' )
 			) );
 		} finally {
@@ -74,7 +74,7 @@ class UninstallTest extends WP_UnitTestCase {
 		// soon as the sibling test above has run, so the run happens outside
 		// it. That also keeps the two tests independent of their order.
 		$this->assertSame(
-			'DELETED:user_watch_settings',
+			'DELETED:tatardev_account_alerts_settings',
 			$this->run_uninstall_file( true ),
 			'precondition: the subprocess must be able to see a deletion happen'
 		);

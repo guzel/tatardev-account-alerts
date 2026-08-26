@@ -1,8 +1,8 @@
 <?php
-use UserWatch\Event;
-use UserWatch\Hooks;
-use UserWatch\Notifier;
-use UserWatch\Settings;
+use TatarDev\AccountAlerts\Event;
+use TatarDev\AccountAlerts\Hooks;
+use TatarDev\AccountAlerts\Notifier;
+use TatarDev\AccountAlerts\Settings;
 
 class NotifierTest extends WP_UnitTestCase {
 	/** @var array<int,array> */
@@ -99,7 +99,7 @@ class NotifierTest extends WP_UnitTestCase {
 		Notifier::flush();
 
 		$this->assertCount( 1, $this->sent );
-		$this->assertSame( '[User Watch] Role changed', $this->sent[0]['subject'] );
+		$this->assertSame( '[Account Alerts] Role changed', $this->sent[0]['subject'] );
 	}
 
 	public function test_two_events_send_one_digest_not_two_emails(): void {
@@ -123,7 +123,7 @@ class NotifierTest extends WP_UnitTestCase {
 		Notifier::flush();
 
 		$this->assertCount( 1, $this->sent );
-		$this->assertSame( '[User Watch] Role changed', $this->sent[0]['subject'] );
+		$this->assertSame( '[Account Alerts] Role changed', $this->sent[0]['subject'] );
 		$this->assertSame(
 			1,
 			substr_count( $this->sent[0]['message'], 'User: jo (jo@example.com)' )
@@ -139,7 +139,7 @@ class NotifierTest extends WP_UnitTestCase {
 		Notifier::flush();
 
 		$this->assertCount( 1, $this->sent );
-		$this->assertSame( '[User Watch] 2 user account events', $this->sent[0]['subject'] );
+		$this->assertSame( '[Account Alerts] 2 user account events', $this->sent[0]['subject'] );
 
 		// Both events described in full, so a digest built from one of them is
 		// not mistaken for a digest built from both.
@@ -365,7 +365,7 @@ class NotifierTest extends WP_UnitTestCase {
 		Notifier::flush();
 
 		$this->assertCount( 1, $this->sent );
-		$this->assertSame( '[User Watch] Role changed', $this->sent[0]['subject'] );
+		$this->assertSame( '[Account Alerts] Role changed', $this->sent[0]['subject'] );
 		$this->assertStringContainsString( 'User: sam (sam@example.com)', $this->sent[0]['message'] );
 		$this->assertStringNotContainsString( 'jo@example.com', $this->sent[0]['message'] );
 	}

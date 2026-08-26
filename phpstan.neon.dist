@@ -1,7 +1,7 @@
 parameters:
     level: 5
     paths:
-        - user-watch.php
+        - tatardev-account-alerts.php
         - includes/
     treatPhpDocTypesAsCertain: false
     #bootstrapFiles:
