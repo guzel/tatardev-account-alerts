@@ -1,6 +1,6 @@
 <?php
-use UserWatch\Event;
-use UserWatch\Matcher;
+use TatarDev\AccountAlerts\Event;
+use TatarDev\AccountAlerts\Matcher;
 
 class MatcherTest extends WP_UnitTestCase {
 	private function event( array $old_roles, array $new_roles ): Event {

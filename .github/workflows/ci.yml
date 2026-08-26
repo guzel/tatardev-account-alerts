@@ -18,7 +18,7 @@ jobs:
         image: mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: root
-          MYSQL_DATABASE: test_user_watch
+          MYSQL_DATABASE: test_tatardev_account_alerts
         ports:
           - 3306:3306
         options: >-
@@ -95,7 +95,7 @@ jobs:
 
       - name: Run PHPUnit
         env:
-          WP_TESTS_DB_NAME: test_user_watch
+          WP_TESTS_DB_NAME: test_tatardev_account_alerts
           WP_TESTS_DB_USER: root
           WP_TESTS_DB_PASSWORD: root
           WP_TESTS_DB_HOST: 127.0.0.1:3306

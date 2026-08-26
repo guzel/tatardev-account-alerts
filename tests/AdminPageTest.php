@@ -1,14 +1,14 @@
 <?php
-use UserWatch\Admin_Page;
-use UserWatch\Settings;
+use TatarDev\AccountAlerts\Admin_Page;
+use TatarDev\AccountAlerts\Settings;
 
 /**
  * Stands in for the exit that follows handle_save()'s redirect, so the redirect
  * can be observed without the test process exiting with it.
  */
-class UserWatchRedirected extends Exception {}
+class TatarDev_Redirected extends Exception {}
 
-// phpcs:ignore Generic.Files.OneObjectStructurePerFile.MultipleFound -- UserWatchRedirected above is a tiny helper scoped to this test file, not meant to be reused elsewhere; not worth a file of its own.
+// phpcs:ignore Generic.Files.OneObjectStructurePerFile.MultipleFound -- TatarDev_Redirected above is a tiny helper scoped to this test file, not meant to be reused elsewhere; not worth a file of its own.
 class AdminPageTest extends WP_UnitTestCase {
 	/** Where the intercepted wp_safe_redirect() was heading. */
 	private string $redirected_to = '';
@@ -33,7 +33,7 @@ class AdminPageTest extends WP_UnitTestCase {
 		add_filter( 'wp_redirect', function ( $location ) {
 			$this->redirected_to = (string) $location;
 
-			throw new UserWatchRedirected( 'redirected' );
+			throw new TatarDev_Redirected( 'redirected' );
 		} );
 	}
 
@@ -76,7 +76,7 @@ class AdminPageTest extends WP_UnitTestCase {
 	public function test_the_settings_screen_is_wired_up_at_load(): void {
 		// register() runs once at bootstrap, and nothing else in this file goes
 		// through it: every test calls add_menu(), render() or handle_save()
-		// directly. Dropping the call from user-watch.php therefore left the
+		// directly. Dropping the call from tatardev-account-alerts.php therefore left the
 		// whole suite green while the menu entry never appeared and every save
 		// 404ed, because admin-post.php has no listener to dispatch to.
 		$this->assertSame(
@@ -86,7 +86,7 @@ class AdminPageTest extends WP_UnitTestCase {
 		);
 		$this->assertSame(
 			10,
-			has_action( 'admin_post_user_watch_save', [ Admin_Page::class, 'handle_save' ] ),
+			has_action( 'admin_post_tatardev_account_alerts_save', [ Admin_Page::class, 'handle_save' ] ),
 			'the save endpoint must be registered on admin_post'
 		);
 	}
@@ -476,7 +476,7 @@ class AdminPageTest extends WP_UnitTestCase {
 		try {
 			Admin_Page::handle_save();
 			$this->fail( 'handle_save() must redirect once it has saved.' );
-		} catch ( UserWatchRedirected $e ) {
+		} catch ( TatarDev_Redirected $e ) {
 			unset( $e );
 		}
 
@@ -602,7 +602,7 @@ class AdminPageTest extends WP_UnitTestCase {
 		try {
 			Admin_Page::handle_send_test();
 			$this->fail( 'handle_send_test() must redirect once it has sent.' );
-		} catch ( UserWatchRedirected $e ) {
+		} catch ( TatarDev_Redirected $e ) {
 			unset( $e );
 		}
 
@@ -646,11 +646,11 @@ class AdminPageTest extends WP_UnitTestCase {
 		Admin_Page::render();
 		$html = ob_get_clean();
 
-		$this->assertStringContainsString( 'name="action" value="user_watch_send_test"', $html );
+		$this->assertStringContainsString( 'name="action" value="tatardev_account_alerts_send_test"', $html );
 		$this->assertStringContainsString( wp_create_nonce( Admin_Page::TEST_NONCE ), $html );
 		$this->assertStringContainsString( 'Send test email', $html );
 		$this->assertLessThan(
-			strpos( $html, 'name="action" value="user_watch_send_test"' ),
+			strpos( $html, 'name="action" value="tatardev_account_alerts_send_test"' ),
 			strpos( $html, '</form>' ),
 			'the test-send form must not be nested inside the main settings form'
 		);

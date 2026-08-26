@@ -1,23 +1,23 @@
 <?php
-namespace UserWatch;
+namespace TatarDev\AccountAlerts;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
 class Settings {
-	const OPTION = 'user_watch_settings';
+	const OPTION = 'tatardev_account_alerts_settings';
 
 	/**
 	 * The event catalog. Single source of truth for which events exist.
 	 */
 	public static function events(): array {
 		return [
-			'user_created'     => __( 'User account created', 'user-watch' ),
-			'password_changed' => __( 'Password changed', 'user-watch' ),
-			'email_changed'    => __( 'Email address changed', 'user-watch' ),
-			'role_changed'     => __( 'Role changed', 'user-watch' ),
-			'user_deleted'     => __( 'User account deleted', 'user-watch' ),
+			'user_created'     => __( 'User account created', 'tatardev-account-alerts' ),
+			'password_changed' => __( 'Password changed', 'tatardev-account-alerts' ),
+			'email_changed'    => __( 'Email address changed', 'tatardev-account-alerts' ),
+			'role_changed'     => __( 'Role changed', 'tatardev-account-alerts' ),
+			'user_deleted'     => __( 'User account deleted', 'tatardev-account-alerts' ),
 		];
 	}
 
@@ -29,8 +29,8 @@ class Settings {
 	 */
 	public static function core_emails(): array {
 		return [
-			'admin_registration' => __( 'New user registration notice, sent to the site administrator', 'user-watch' ),
-			'user_registration'  => __( 'Account details, sent to the new user', 'user-watch' ),
+			'admin_registration' => __( 'New user registration notice, sent to the site administrator', 'tatardev-account-alerts' ),
+			'user_registration'  => __( 'Account details, sent to the new user', 'tatardev-account-alerts' ),
 		];
 	}
 

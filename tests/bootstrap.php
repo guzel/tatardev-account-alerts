@@ -10,9 +10,9 @@ require_once __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/../vendor/yoast/phpunit-polyfills/phpunitpolyfills-autoload.php';
 require_once $_tests_dir . '/includes/functions.php';
 
-function _user_watch_manually_load_plugin() {
-	require dirname( __DIR__ ) . '/user-watch.php';
+function _tatardev_account_alerts_manually_load_plugin() {
+	require dirname( __DIR__ ) . '/tatardev-account-alerts.php';
 }
-tests_add_filter( 'muplugins_loaded', '_user_watch_manually_load_plugin' );
+tests_add_filter( 'muplugins_loaded', '_tatardev_account_alerts_manually_load_plugin' );
 
 require $_tests_dir . '/includes/bootstrap.php';

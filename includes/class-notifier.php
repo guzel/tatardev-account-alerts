@@ -1,5 +1,5 @@
 <?php
-namespace UserWatch;
+namespace TatarDev\AccountAlerts;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -129,11 +129,11 @@ class Notifier {
 		} else {
 			$subject = sprintf(
 				/* translators: %d: number of user account events. */
-				__( '[User Watch] %d user account events', 'user-watch' ),
+				__( '[Account Alerts] %d user account events', 'tatardev-account-alerts' ),
 				count( $events )
 			);
 
-			$message = __( 'The following user account events occurred:', 'user-watch' ) . "\n\n"
+			$message = __( 'The following user account events occurred:', 'tatardev-account-alerts' ) . "\n\n"
 				. implode( "\n\n" . str_repeat( '-', 40 ) . "\n\n", array_map( [ __CLASS__, 'describe' ], $events ) );
 		}
 
@@ -336,7 +336,7 @@ class Notifier {
 		$label  = $labels[ $event->slug ] ?? $event->slug;
 
 		/* translators: %s: event label, e.g. "Role changed". */
-		return sprintf( __( '[User Watch] %s', 'user-watch' ), $label );
+		return sprintf( __( '[Account Alerts] %s', 'tatardev-account-alerts' ), $label );
 	}
 
 	/**
@@ -351,7 +351,7 @@ class Notifier {
 			$label,
 			sprintf(
 				/* translators: %1$s: the account's user login. %2$s: the account's email address. */
-				__( 'User: %1$s (%2$s)', 'user-watch' ),
+				__( 'User: %1$s (%2$s)', 'tatardev-account-alerts' ),
 				$event->user_login,
 				$event->user_email
 			),
@@ -366,30 +366,30 @@ class Notifier {
 			if ( self::role_key( $event->old_roles ) === self::role_key( $event->new_roles ) ) {
 				$lines[] = sprintf(
 					/* translators: %s: every role the account held at any point during the request. */
-					__( 'Roles during this request: %s', 'user-watch' ),
+					__( 'Roles during this request: %s', 'tatardev-account-alerts' ),
 					self::role_labels( $event->spanned_roles )
 				);
 				$lines[] = sprintf(
 					/* translators: %s: the role or roles the account ended the request with. */
-					__( 'Role at the end of the request: %s (unchanged from the start)', 'user-watch' ),
+					__( 'Role at the end of the request: %s (unchanged from the start)', 'tatardev-account-alerts' ),
 					self::role_labels( $event->new_roles )
 				);
 			} else {
 				$lines[] = sprintf(
 					/* translators: %s: the role or roles the account held before the change. */
-					__( 'Previous role: %s', 'user-watch' ),
+					__( 'Previous role: %s', 'tatardev-account-alerts' ),
 					self::role_labels( $event->old_roles )
 				);
 				$lines[] = sprintf(
 					/* translators: %s: the role or roles the account holds after the change. */
-					__( 'New role: %s', 'user-watch' ),
+					__( 'New role: %s', 'tatardev-account-alerts' ),
 					self::role_labels( $event->new_roles )
 				);
 			}
 		} else {
 			$lines[] = sprintf(
 				/* translators: %s: the role or roles the account currently holds. */
-				__( 'Role: %s', 'user-watch' ),
+				__( 'Role: %s', 'tatardev-account-alerts' ),
 				self::role_labels( $event->relevant_roles() )
 			);
 		}
@@ -397,24 +397,24 @@ class Notifier {
 		if ( 'email_changed' === $event->slug ) {
 			$lines[] = sprintf(
 				/* translators: %s: the email address before the change. */
-				__( 'Previous email: %s', 'user-watch' ),
+				__( 'Previous email: %s', 'tatardev-account-alerts' ),
 				$event->old_email
 			);
 			$lines[] = sprintf(
 				/* translators: %s: the email address after the change. */
-				__( 'New email: %s', 'user-watch' ),
+				__( 'New email: %s', 'tatardev-account-alerts' ),
 				$event->user_email
 			);
 		}
 
 		$lines[] = sprintf(
 			/* translators: %s: who made the change, or that it could not be attributed to a logged-in user. */
-			__( 'Changed by: %s', 'user-watch' ),
+			__( 'Changed by: %s', 'tatardev-account-alerts' ),
 			self::actor_label( $event )
 		);
 		$lines[] = sprintf(
 			/* translators: %s: the UTC date and time the change occurred. */
-			__( 'Date (UTC): %s', 'user-watch' ),
+			__( 'Date (UTC): %s', 'tatardev-account-alerts' ),
 			$event->occurred_at
 		);
 
@@ -424,7 +424,7 @@ class Notifier {
 	/** @param string[] $slugs */
 	private static function role_labels( array $slugs ): string {
 		if ( ! $slugs ) {
-			return __( 'None', 'user-watch' );
+			return __( 'None', 'tatardev-account-alerts' );
 		}
 
 		$names  = wp_roles()->get_names();
@@ -451,9 +451,9 @@ class Notifier {
 			}
 
 			/* translators: %d: numeric ID of the user who made the change. */
-			return sprintf( __( 'user ID %d', 'user-watch' ), $event->actor_id );
+			return sprintf( __( 'user ID %d', 'tatardev-account-alerts' ), $event->actor_id );
 		}
 
-		return __( 'not attributable to a logged-in user', 'user-watch' );
+		return __( 'not attributable to a logged-in user', 'tatardev-account-alerts' );
 	}
 }

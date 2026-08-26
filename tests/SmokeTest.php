@@ -1,11 +1,11 @@
 <?php
 class SmokeTest extends WP_UnitTestCase {
 	public function test_plugin_is_loaded(): void {
-		$this->assertTrue( defined( 'USER_WATCH_VERSION' ) );
+		$this->assertTrue( defined( 'TATARDEV_ACCOUNT_ALERTS_VERSION' ) );
 	}
 
 	public function test_plugin_dir_points_at_the_plugin(): void {
-		$this->assertFileExists( USER_WATCH_DIR . '/user-watch.php' );
+		$this->assertFileExists( TATARDEV_ACCOUNT_ALERTS_DIR . '/tatardev-account-alerts.php' );
 	}
 
 	/**
@@ -21,7 +21,7 @@ class SmokeTest extends WP_UnitTestCase {
 	 * none. The bootstrap needs one: it requires the include files, every one of
 	 * which carries the same guard, so a bootstrap whose guard was removed still
 	 * dies inside the first include it reaches and looks guarded from the
-	 * outside. USER_WATCH_VERSION is defined before that first require, so it
+	 * outside. TATARDEV_ACCOUNT_ALERTS_VERSION is defined before that first require, so it
 	 * distinguishes "refused to start" from "started and was stopped later".
 	 *
 	 * @return array<string,string> Path relative to the plugin directory =>
@@ -29,7 +29,7 @@ class SmokeTest extends WP_UnitTestCase {
 	 */
 	private function guarded_files(): array {
 		return [
-			'user-watch.php'                => 'USER_WATCH_VERSION',
+			'tatardev-account-alerts.php'   => 'TATARDEV_ACCOUNT_ALERTS_VERSION',
 			'includes/class-settings.php'   => '',
 			'includes/class-event.php'      => '',
 			'includes/class-matcher.php'    => '',
@@ -82,7 +82,7 @@ class SmokeTest extends WP_UnitTestCase {
 		$GLOBALS['reached_the_end'] = true;
 		PHP;
 
-		$stub_path = tempnam( get_temp_dir(), 'user-watch-guard' );
+		$stub_path = tempnam( get_temp_dir(), 'tatardev-account-alerts-guard' );
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- No WordPress runtime exists yet in the subprocess this stub runs in; WP_Filesystem isn't available to use.
 		file_put_contents( $stub_path, $stub );
 
@@ -92,7 +92,7 @@ class SmokeTest extends WP_UnitTestCase {
 				'%s %s %s %s %s 2>&1',
 				escapeshellarg( PHP_BINARY ),
 				escapeshellarg( $stub_path ),
-				escapeshellarg( USER_WATCH_DIR . '/' . $file ),
+				escapeshellarg( TATARDEV_ACCOUNT_ALERTS_DIR . '/' . $file ),
 				escapeshellarg( $inside_wordpress ? '1' : '0' ),
 				escapeshellarg( $marker )
 			) );

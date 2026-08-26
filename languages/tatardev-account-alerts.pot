@@ -2,8 +2,8 @@
 # This file is distributed under the GPLv2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: User Watch 0.1.0\n"
-"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/user-watch\n"
+"Project-Id-Version: TatarDev Account Alerts 0.1.0\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/tatardev-account-alerts\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
@@ -12,33 +12,33 @@ msgstr ""
 "POT-Creation-Date: 2026-08-22T20:14:20-04:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
-"X-Domain: user-watch\n"
+"X-Domain: tatardev-account-alerts\n"
 
 #. Plugin Name of the plugin
-#: user-watch.php
+#: tatardev-account-alerts.php
 #: includes/class-admin-page.php:22
 #: includes/class-admin-page.php:23
 #: includes/class-admin-page.php:180
-msgid "User Watch"
+msgid "TatarDev Account Alerts"
 msgstr ""
 
 #. Plugin URI of the plugin
-#: user-watch.php
-msgid "https://github.com/guzel/user-watch"
+#: tatardev-account-alerts.php
+msgid "https://github.com/guzel/tatardev-account-alerts"
 msgstr ""
 
 #. Description of the plugin
-#: user-watch.php
+#: tatardev-account-alerts.php
 msgid "Sends configurable email notifications when user accounts are created, have passwords changed, have email addresses changed, have roles changed, or are deleted."
 msgstr ""
 
 #. Author of the plugin
-#: user-watch.php
+#: tatardev-account-alerts.php
 msgid "Guzel Mitroshina"
 msgstr ""
 
 #. Author URI of the plugin
-#: user-watch.php
+#: tatardev-account-alerts.php
 msgid "https://profiles.wordpress.org/mitgiselle/"
 msgstr ""
 
@@ -51,14 +51,14 @@ msgstr ""
 #: includes/class-admin-page.php:99
 #, php-format
 msgid ""
-"This is a test email from User Watch. If you received it, email delivery for these notifications is working.\n"
+"This is a test email from TatarDev Account Alerts. If you received it, email delivery for these notifications is working.\n"
 "\n"
 "Sent by: %1$s (%2$s)\n"
 "Date (UTC): %3$s"
 msgstr ""
 
 #: includes/class-admin-page.php:105
-msgid "[User Watch] Test email"
+msgid "[Account Alerts] Test email"
 msgstr ""
 
 #: includes/class-admin-page.php:125
@@ -148,7 +148,7 @@ msgstr ""
 #. translators: %d: number of user account events.
 #: includes/class-notifier.php:132
 #, php-format
-msgid "[User Watch] %d user account events"
+msgid "[Account Alerts] %d user account events"
 msgstr ""
 
 #: includes/class-notifier.php:136
@@ -158,7 +158,7 @@ msgstr ""
 #. translators: %s: event label, e.g. "Role changed".
 #: includes/class-notifier.php:339
 #, php-format
-msgid "[User Watch] %s"
+msgid "[Account Alerts] %s"
 msgstr ""
 
 #. translators: %1$s: the account's user login. %2$s: the account's email address.
